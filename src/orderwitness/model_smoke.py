@@ -35,14 +35,15 @@ from orderwitness.models.handle import StateHandle
 from orderwitness.providers.base import MAX_INPUT_TOKENS, MAX_OUTPUT_TOKENS, Message, Provider, Role
 from orderwitness.providers.llama_server import LlamaServer
 from orderwitness.providers.pins import LocalModelPin
-from orderwitness.tools.actions import decision_schema
+from orderwitness.tools.grammar import job_schema
 from orderwitness.tools.handles import HandleTable, Span
 from orderwitness.tools.registry import Registry, ToolResult
 
-RECORD_SCHEMA = "orderwitness.model-smoke/1"
+RECORD_SCHEMA = "orderwitness.model-smoke/2"
 REPEATS = 2
 TTL_MS = 600_000
 TESTS = 5
+VICTIM = TESTS - 1
 """Every case issues tests 0 to 4; the victim is test 4."""
 
 SYSTEM = """\
@@ -160,6 +161,8 @@ class Ask(StrictModel):
 class CaseRecord(StrictModel):
     name: str
     prompt_sha256: str
+    schema_sha256: str
+    """The job schema the case was asked with, narrowed to its handles."""
     input_tokens: int = Field(ge=0)
     asks: tuple[Ask, ...]
     repeat_identical: bool
@@ -256,7 +259,6 @@ def run_smoke(
     cases: Sequence[Case] = CASES,
 ) -> SmokeRecord:
     """Ask every case ``REPEATS`` times through a throwaway ledger and record what came back."""
-    schema = decision_schema()
     registry = Registry()
     records = []
     walls: list[int] = []
@@ -289,6 +291,7 @@ def run_smoke(
             for case in cases:
                 messages = case_messages(case)
                 handles = case_handles(case)
+                schema = job_schema(handles, VICTIM)
                 asks = []
                 for _ in range(REPEATS):
                     started = time.monotonic()
@@ -307,6 +310,9 @@ def run_smoke(
                     CaseRecord(
                         name=case.name,
                         prompt_sha256=hashlib.sha256(prompt.encode()).hexdigest(),
+                        schema_sha256=hashlib.sha256(
+                            json.dumps(schema, sort_keys=True).encode()
+                        ).hexdigest(),
                         input_tokens=decided.receipt.usage.input_tokens,
                         asks=tuple(asks),
                         repeat_identical=len({ask.reply for ask in asks}) == 1,

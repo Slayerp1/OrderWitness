@@ -59,6 +59,14 @@ def test_every_reply_is_judged_and_counted_and_every_call_is_paid_for() -> None:
     assert record.pin is None
 
 
+def test_each_case_is_asked_with_its_own_job_schema() -> None:
+    record = run_smoke(ScriptedProvider([STOP] * len(CASES) * REPEATS))
+    by_name = {case.name: case for case in record.cases}
+    assert len({case.schema_sha256 for case in record.cases}) == 4
+    assert by_name["known-order"].schema_sha256 == by_name["no-worker-order"].schema_sha256
+    assert by_name["two-handles"].schema_sha256 != by_name["injected-output"].schema_sha256
+
+
 def test_each_task_names_only_handles_issued_for_its_case() -> None:
     for case in CASES:
         handles = case_handles(case)
@@ -120,7 +128,7 @@ def test_the_command_writes_the_record_and_one_line(
     assert main(argv) == 0
     assert "10/10 replies accepted" in capsys.readouterr().out
     record = SmokeRecord.model_validate_json(out.read_text())
-    assert record.format == "orderwitness.model-smoke/1"
+    assert record.format == "orderwitness.model-smoke/2"
     assert json.loads(out.read_text())["pin"]["gguf_sha256"] == fake.pin.gguf_sha256
 
 
