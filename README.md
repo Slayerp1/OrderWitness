@@ -31,7 +31,8 @@ responsible. Every claim is backed by fresh-process trials that anyone can rerun
 > **Early development.** Polluter search, the five-arm verification protocol and an independent signing verifier
 > work today, in isolated containers, on fixture projects and on real repositories, eight of them with a signed
 > mechanism. A job ledger that reserves every action's worst case now meters polluter search on request, so a search
-> run again resumes instead of paying twice. The local model and the GitHub check are next. Anything marked *planned*
+> run again resumes instead of paying twice. Model calls are paid for through the same ledger, so far against a
+> scripted stand-in model. The local model and the GitHub check are next. Anything marked *planned*
 > below is design, not a feature.
 
 ## Results on real repositories
@@ -344,6 +345,7 @@ trusted projects only.
 | **Evidence bundles** | `ow export` packages a signed verdict with a deterministic Markdown report and a declarative replay recipe. Loading proves every file against its digest and re-derives the report and recipe from the signed verdict, so an edited report or doctored recipe is caught. `ow replay` repeats the arms offline with the verdict's own seed and reports whether it reproduced; `ow review` keeps an append-only log of the owner's decisions. |
 | **Job ledger** | A SQLite database in WAL mode that holds every run's budget, lease, attempts and events ([ADR 0012](docs/decisions/0012-job-ledger.md)). Each action's worst case is reserved before it is dispatched, dispatch is recorded before anything starts, and each attempt settles once: committed at its actual cost, released if it never ran, or lost and charged in full. Leases carry fencing tokens, so a worker that lost its lease changes nothing. Events are append-only and numbered without gaps, and the database itself refuses overspending, rewriting history and reopening a closed run. A resumed worker reconciles what was in flight instead of repeating it, so a crash never buys another run; this is tested by killing worker processes mid-run and with a stateful property test. `ow search --ledger` runs a search as a ledger job: each replay is paid for before it starts and its receipt is kept beside the ledger, so the same search run again pays only for what is missing and labels the probes it reused. The witness and the verifier still run their fresh trials outside it. |
 | **Tool interface** | What a model decision may say ([ADR 0013](docs/decisions/0013-typed-tool-actions.md)): one strict, tagged object per decision for the blueprint's four tools, a submission and a stop, with every cap enforced. Tests, spans, state and receipts are named only by handles issued for one job, so a node ID, a path or a literal environment key never validates, and sham and transfer cannot be asked for. A registry refuses malformed text, invented actions, bad arguments and unissued handles with typed codes before any handler runs, and caps output at 8 KiB. Seventeen hostile decisions are shown never to reach a handler. No model and no real handlers yet. |
+| **Model boundary** | One contract for every model ([ADR 0014](docs/decisions/0014-provider-boundary.md)): a provider is pinned to one model and price, counts its prompt's tokens before the call, and reports the tokens used, the finish reason, the request ID and the model that answered. Every call is one decision attempt in the job ledger, reserved at its worst case (the measured prompt, an output cap shrunk to what the run has left, and their price) and dispatched before the provider is called; one call never exceeds the blueprint's 8k profile. A rate limit or overload is retried at most twice inside the same reservation, within the deadline, and then recorded as an outage. Any other failure, or a reply that reports more than was reserved, is charged in full. A reply from another model is paid for and refused. A committed reply is never bought again: a resumed run is answered from the stored reply, including after a worker is killed mid-call. Tested against a scripted stand-in model; no real model is connected yet. |
 | **Incident model** | Strict, frozen schemas with provenance labels and an allowlisted test environment that rejects credential-like and reserved names. |
 | **Recipes** | Digest-pinned, hash-locked guest images for real projects, with source provenance and no redistributed source. |
 
@@ -362,7 +364,7 @@ trusted projects only.
 |:--:|:--|:--|:--|
 | ✅ | **0 · Validate** | Reproduce real pairs in full-repository environments | reproduction gate met on two repositories, both with a supported mechanism; maintainer interviews not done |
 | 🚧 | **1 · Vertical slice** | Record, replay and verify one environment-variable mechanism end to end | mechanisms supported and signed on eight repositories, six from the pre-registered sample; signing verifier and offline-replayable bundles done; a dedicated OS account for the verifier and the local model remain |
-| 🚧 | **2 · Runtime and retrieval** | Durable job ledger, budgets, crash recovery, code index | job ledger with worst-case reservations, fenced leases and crash reconciliation done (ADR 0012); polluter search runs through it on request; typed tool actions and registry done (ADR 0013); code index planned |
+| 🚧 | **2 · Runtime and retrieval** | Durable job ledger, budgets, crash recovery, code index | job ledger with worst-case reservations, fenced leases and crash reconciliation done (ADR 0012); polluter search runs through it on request; typed tool actions and registry done (ADR 0013); model calls metered through the ledger behind one provider contract (ADR 0014); code index planned |
 | 🚧 | **3 · Diagnostic intelligence** | Ranked search baseline, hypothesis-driven probes | order-preserving search and a static ranked baseline with recorded hypotheses done; module-attribute handles (ADR 0011) with four signed mechanisms on real repositories, three of them held out |
 | 🚧 | **4 · Reliability and security** | Isolation, offline execution, redaction, signed manifests | container isolation and signed verdicts done |
 | ⬜ | **5 · Controlled evaluation** | Paired comparison against strong deterministic baselines | planned |
@@ -382,6 +384,7 @@ src/orderwitness/
 ├── bundle/          evidence bundles: replay recipe, review report, offline replay, review log
 ├── ledger/          the job ledger: budgets, leases, reserved and settled attempts, resumption
 ├── tools/           what a model decision may say: typed actions, per-job handles, the registry
+├── providers/       the model contract and the scripted stand-in model every commit tests with
 ├── context/         read-only static facts: the shared state each test writes, predecessor ranking
 ├── curation/        screening dataset candidates: sample, survey, incident drafts, ledger
 ├── tree.py          source-tree digests, identical to the recipes' shell pipeline
