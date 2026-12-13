@@ -10,12 +10,20 @@ from orderwitness.ledger.budget import DEFAULT_BUDGET, ZERO, Charge
 from orderwitness.ledger.durable import ReceiptStoreError
 from orderwitness.ledger.errors import LedgerError
 from orderwitness.ledger.metered import MeteredRunner, ReceiptStore, probe_key
-from orderwitness.ledger.records import AttemptKind, AttemptState, Lease, RunPhase
+from orderwitness.ledger.records import (
+    AttemptKind,
+    AttemptState,
+    Lease,
+    RunPhase,
+    canonical_json,
+    digest,
+)
 from orderwitness.ledger.resume import Binding, resume
 from orderwitness.ledger.store import Ledger
-from orderwitness.models import FailureSignature, Phase
+from orderwitness.models import FailureSignature, Outcome, Phase
+from orderwitness.models.handle import PLACEBO, StateHandle
 from orderwitness.probe.search import SearchReport, SearchStatus, search_polluter
-from orderwitness.sandbox import RunReceipt
+from orderwitness.sandbox import HandleState, Intervention, RunReceipt
 from tests.unit.ledger.helpers import admission
 from tests.unit.probe.test_classify import clean, phase, receipt, sig
 
@@ -25,6 +33,7 @@ VICTIM = ORDER[-1]
 TARGET = FailureSignature(
     phase=Phase.CALL, exception_type="builtins.AssertionError", location="t.py:9"
 )
+STATE = StateHandle(kind="env", name="OW_STATE")
 BINDING = Binding(source_sha="886d7de", image="sha256:aaaa", policy_hash="policy-1")
 
 
@@ -33,21 +42,40 @@ class WorkerStoppedError(Exception):
 
 
 class ScriptedRunner:
-    """A world in which the victim fails exactly when test_polluter ran before it."""
+    """A world in which the victim fails exactly when test_polluter ran before it, unless the
+    state the polluter changed, ``env:OW_STATE``, is restored at the victim's boundary."""
 
     def __init__(self, interrupt_at: int | None = None) -> None:
         self.calls: list[tuple[str, ...]] = []
+        self.interventions: list[Intervention | None] = []
         self.interrupt_at = interrupt_at
 
-    def run(self, project: Path, order: Sequence[str]) -> RunReceipt:
+    def run(
+        self, project: Path, order: Sequence[str], intervention: Intervention | None = None
+    ) -> RunReceipt:
         if len(self.calls) == self.interrupt_at:
             raise WorkerStoppedError
         requested = tuple(order)
         self.calls.append(requested)
+        self.interventions.append(intervention)
         phases: list[dict[str, Any]] = []
         for nodeid in requested[:-1]:
             phases += clean(nodeid)
-        if "t.py::test_polluter" in requested:
+        polluted = "t.py::test_polluter" in requested
+        if intervention is not None:
+            restores_it = intervention.handle == STATE
+            phases.append(
+                {
+                    "event": "intervention",
+                    "mode": intervention.mode,
+                    "kind": intervention.handle.kind,
+                    "name": intervention.handle.name,
+                    "node": intervention.node,
+                    "changed": polluted and restores_it,
+                }
+            )
+            polluted = polluted and not restores_it
+        if polluted:
             phases += [
                 phase(VICTIM, "setup", "passed"),
                 phase(VICTIM, "call", "failed", sig()),
@@ -215,3 +243,63 @@ def test_a_lease_for_another_run_is_refused(ledger: Ledger, tmp_path: Path) -> N
     lease = started(ledger)
     with pytest.raises(ValueError, match="another run"):
         metered(ScriptedRunner(), ledger, ReceiptStore(tmp_path), lease, "r-other")
+
+
+def test_a_restore_probe_is_paid_for_under_its_own_key(ledger: Ledger, tmp_path: Path) -> None:
+    lease = started(ledger)
+    inner = ScriptedRunner()
+    runner = metered(inner, ledger, ReceiptStore(tmp_path), lease, lease.run_id)
+    pair = ("t.py::test_polluter", VICTIM)
+    restore = Intervention("restore", STATE, VICTIM)
+    assert runner.run(Path("unused"), pair).phases(VICTIM)[1].outcome is Outcome.FAILED
+    first = runner.last_key
+    restored = runner.run(Path("unused"), pair, restore)
+    assert restored.phases(VICTIM)[1].outcome is Outcome.PASSED
+    assert [i.changed for i in restored.interventions] == [True]
+    assert inner.interventions == [None, restore]
+    assert runner.last_key == probe_key(lease.run_id, 1, pair, intervention=restore)
+    assert first == probe_key(lease.run_id, 0, pair) != runner.last_key
+    assert ledger.run(lease.run_id).spent == Charge.probe() + Charge.probe()
+
+
+def test_a_probe_without_a_restore_keeps_the_key_it_always_had() -> None:
+    order = ("t.py::test_polluter", VICTIM)
+    legacy = f"r1/probe/0/{digest(canonical_json(list(order)))[:16]}"
+    assert probe_key("r1", 0, order) == legacy
+    restore = Intervention("restore", STATE, VICTIM)
+    assert probe_key("r1", 0, order, intervention=restore) != legacy
+
+
+def test_a_stored_restore_answers_only_the_same_restore(ledger: Ledger, tmp_path: Path) -> None:
+    lease = started(ledger)
+    store = ReceiptStore(tmp_path)
+    pair = ("t.py::test_polluter", VICTIM)
+    restore = Intervention("restore", STATE, VICTIM)
+    metered(ScriptedRunner(), ledger, store, lease, lease.run_id).run(Path("unused"), pair, restore)
+    again = metered(ScriptedRunner(), ledger, store, lease, lease.run_id)
+    again.run(Path("unused"), pair, restore)
+    assert again.reused == [0]
+    other = metered(ScriptedRunner(), ledger, store, lease, lease.run_id)
+    other.run(Path("unused"), pair)
+    assert other.reused == []
+
+
+@pytest.mark.parametrize(
+    "intervention",
+    [
+        Intervention("restore", PLACEBO, VICTIM),
+        Intervention("transfer", STATE, VICTIM, HandleState(present=True, value="1")),
+        Intervention("capture", STATE, VICTIM),
+    ],
+    ids=["sham", "transfer", "capture"],
+)
+def test_sham_transfer_and_capture_belong_to_the_verifier(
+    ledger: Ledger, tmp_path: Path, intervention: Intervention
+) -> None:
+    lease = started(ledger)
+    inner = ScriptedRunner()
+    runner = metered(inner, ledger, ReceiptStore(tmp_path), lease, lease.run_id)
+    with pytest.raises(ValueError, match="verifier"):
+        runner.run(Path("unused"), ("t.py::test_polluter", VICTIM), intervention)
+    assert not inner.calls
+    assert not ledger.attempts(lease.run_id)

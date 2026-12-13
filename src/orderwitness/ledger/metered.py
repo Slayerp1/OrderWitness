@@ -5,6 +5,9 @@ only then committed with the receipt's digest. A worker that dies after running 
 probe leaves a receipt behind, so the next worker commits it instead of charging
 it in full.
 
+A probe may restore one state handle at the victim's boundary, the restore recipe a search
+may ask for. Sham and transfer belong to the verifier's fixed schedule and are refused here.
+
 Search is deterministic given its probes' outcomes, so a search run again after an
 interruption asks for the same probes in the same order. Each one already
 committed is answered from its stored receipt, labelled as reused, and costs
@@ -17,6 +20,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 from orderwitness.context.rank import RankedTest
 from orderwitness.ledger.budget import DEFAULT_BUDGET, Budget, Charge
@@ -36,9 +40,10 @@ from orderwitness.ledger.records import (
 )
 from orderwitness.ledger.resume import Binding, FoundReceipt, resume
 from orderwitness.ledger.store import Ledger
+from orderwitness.models.handle import is_placebo
 from orderwitness.models.incident import IncidentManifest
 from orderwitness.probe.search import SearchReport, Strategy, search_polluter
-from orderwitness.probe.witness import Runner
+from orderwitness.sandbox.intervention import Intervention
 from orderwitness.sandbox.receipt import RunReceipt
 
 WORKER = "ow-search"
@@ -47,6 +52,14 @@ search takes the lease back at once, and an older process still running is fence
 LEASE_TTL_MS = 120_000
 """Renewed before every probe, so it only has to outlast one replay."""
 TENANT = "local"
+
+
+class InterveningRunner(Protocol):
+    """A runner that can also restore one state handle at a node's boundary."""
+
+    def run(
+        self, project: Path, order: Sequence[str], intervention: Intervention | None = None
+    ) -> RunReceipt: ...
 
 
 class ReceiptStore(DurableStore[RunReceipt]):
@@ -63,9 +76,23 @@ class ReceiptStore(DurableStore[RunReceipt]):
         return None if stored is None else FoundReceipt(digest=stored[0], actual=Charge.probe())
 
 
-def probe_key(run_id: str, index: int, order: Sequence[str], attempt: int = 1) -> str:
+def probe_digest(order: Sequence[str], intervention: Intervention | None = None) -> str:
+    """What one probe runs: the exact order, and the restore it applies, if any."""
+    if intervention is None:
+        return digest(canonical_json(list(order)))
+    return digest(canonical_json({"order": list(order), "intervention": intervention.spec(None)}))
+
+
+def probe_key(
+    run_id: str,
+    index: int,
+    order: Sequence[str],
+    attempt: int = 1,
+    *,
+    intervention: Intervention | None = None,
+) -> str:
     """The dispatch key of the ``index``-th probe of a run's search, and of its retries."""
-    base = f"{run_id}/probe/{index}/{digest(canonical_json(list(order)))[:16]}"
+    base = f"{run_id}/probe/{index}/{probe_digest(order, intervention)[:16]}"
     return base if attempt == 1 else f"{base}#{attempt}"
 
 
@@ -78,7 +105,7 @@ class MeteredRunner:
 
     def __init__(
         self,
-        inner: Runner,
+        inner: InterveningRunner,
         ledger: Ledger,
         receipts: ReceiptStore,
         *,
@@ -98,19 +125,30 @@ class MeteredRunner:
         """Indices of the probes answered from a stored receipt."""
         self.paid: list[str] = []
         """Dispatch keys of the probes this runner reserved and ran."""
+        self.last_key: str | None = None
+        """The dispatch key of the probe answered last, paid for or reused."""
         self._index = 0
 
-    def run(self, project: Path, order: Sequence[str]) -> RunReceipt:
+    def run(
+        self, project: Path, order: Sequence[str], intervention: Intervention | None = None
+    ) -> RunReceipt:
+        if intervention is not None and (
+            intervention.mode != "restore" or is_placebo(intervention.handle)
+        ):
+            raise ValueError(
+                "a probe may only restore a handle; sham and transfer are the verifier's"
+            )
         index = self._index
         self._index += 1
         attempt = 1
         while True:
-            key = probe_key(self.run_id, index, order, attempt)
+            key = probe_key(self.run_id, index, order, attempt, intervention=intervention)
             try:
                 existing = self.ledger.attempt(key)
             except AttemptError:
                 break
             if existing.state is AttemptState.COMMITTED:
+                self.last_key = key
                 return self._stored(index, key, existing)
             if existing.state in OPEN_ATTEMPT_STATES:
                 raise LedgerError(f"attempt {key} is still {existing.state}; resume the run first")
@@ -118,7 +156,9 @@ class MeteredRunner:
         if self.lease is None:
             raise ReceiptStoreError(f"probe {index} was never committed, and nothing may be spent")
         self.lease = self.ledger.renew(self.lease, ttl_ms=self.ttl_ms)
-        return self._paid(self.lease, project, order, key)
+        receipt = self._paid(self.lease, project, order, intervention, key)
+        self.last_key = key
+        return receipt
 
     def _stored(self, index: int, key: str, attempt: Attempt) -> RunReceipt:
         stored = self.receipts.get(key)
@@ -130,17 +170,24 @@ class MeteredRunner:
         self.reused.append(index)
         return receipt
 
-    def _paid(self, lease: Lease, project: Path, order: Sequence[str], key: str) -> RunReceipt:
+    def _paid(
+        self,
+        lease: Lease,
+        project: Path,
+        order: Sequence[str],
+        intervention: Intervention | None,
+        key: str,
+    ) -> RunReceipt:
         self.ledger.reserve(
             lease,
             key=key,
             kind=AttemptKind.PROBE,
-            action_digest=digest(canonical_json(list(order))),
+            action_digest=probe_digest(order, intervention),
             worst=Charge.probe(),
         )
         self.ledger.dispatch(lease, key)
         try:
-            receipt = self.inner.run(project, order)
+            receipt = self.inner.run(project, order, intervention)
         except BaseException:
             self.ledger.lose(lease, key)
             raise
@@ -191,7 +238,7 @@ class MeteredSearch:
 def metered_search(
     ledger: Ledger,
     receipts: ReceiptStore,
-    runner: Runner,
+    runner: InterveningRunner,
     project: Path,
     manifest: IncidentManifest,
     *,
