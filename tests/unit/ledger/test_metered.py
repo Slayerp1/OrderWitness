@@ -7,8 +7,9 @@ from typing import Any
 import pytest
 
 from orderwitness.ledger.budget import DEFAULT_BUDGET, ZERO, Charge
+from orderwitness.ledger.durable import ReceiptStoreError
 from orderwitness.ledger.errors import LedgerError
-from orderwitness.ledger.metered import MeteredRunner, ReceiptStore, ReceiptStoreError, probe_key
+from orderwitness.ledger.metered import MeteredRunner, ReceiptStore, probe_key
 from orderwitness.ledger.records import AttemptKind, AttemptState, Lease, RunPhase
 from orderwitness.ledger.resume import Binding, resume
 from orderwitness.ledger.store import Ledger

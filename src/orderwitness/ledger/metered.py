@@ -14,13 +14,13 @@ an independent repetition, and the witness and verifier always run fresh trials.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from orderwitness.context.rank import RankedTest
 from orderwitness.ledger.budget import DEFAULT_BUDGET, Budget, Charge
+from orderwitness.ledger.durable import DurableStore, ReceiptStoreError
 from orderwitness.ledger.errors import AttemptError, LedgerError
 from orderwitness.ledger.records import (
     OPEN_ATTEMPT_STATES,
@@ -49,53 +49,11 @@ LEASE_TTL_MS = 120_000
 TENANT = "local"
 
 
-class ReceiptStoreError(LedgerError):
-    """A stored receipt is missing, unreadable, or not the one the ledger committed."""
-
-    code = "MISSING_EVIDENCE"
-
-
-class ReceiptStore:
-    """One file per attempt, named by the digest of its dispatch key, written durably.
-
-    Receipts hold guest output, so the directory stays local: it is never published.
-    """
+class ReceiptStore(DurableStore[RunReceipt]):
+    """The replays' receipts: one file per probe attempt, written durably beside the ledger."""
 
     def __init__(self, directory: Path) -> None:
-        self.directory = directory
-        directory.mkdir(parents=True, exist_ok=True)
-
-    def path(self, key: str) -> Path:
-        return self.directory / f"{digest(key)}.json"
-
-    def put(self, key: str, receipt: RunReceipt) -> str:
-        """Write the receipt and flush it to disk before returning its digest."""
-        text = receipt.model_dump_json()
-        target = self.path(key)
-        temporary = target.with_suffix(".tmp")
-        with temporary.open("w", encoding="utf-8") as handle:
-            handle.write(text)
-            handle.flush()
-            os.fsync(handle.fileno())
-        temporary.replace(target)
-        directory = os.open(self.directory, os.O_RDONLY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
-        return digest(text)
-
-    def get(self, key: str) -> tuple[str, RunReceipt] | None:
-        """The stored receipt and its digest, or None if this attempt left none."""
-        try:
-            text = self.path(key).read_text(encoding="utf-8")
-        except FileNotFoundError:
-            return None
-        try:
-            receipt = RunReceipt.model_validate_json(text)
-        except ValueError as error:
-            raise ReceiptStoreError(f"the receipt stored for {key} does not parse") from error
-        return digest(text), receipt
+        super().__init__(directory, RunReceipt)
 
     def find(self, attempt: Attempt) -> FoundReceipt | None:
         """Resumption's lookup: a probe that ran cost exactly its reservation."""
