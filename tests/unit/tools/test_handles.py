@@ -104,3 +104,16 @@ def test_every_handle_in_a_decision_is_checked() -> None:
 )
 def test_decisions_naming_only_issued_handles_resolve(action: str, args: dict[str, Any]) -> None:
     assert table().unresolved(decision(action, args)) == []
+
+
+def test_looking_up_an_issued_handle_never_issues_one() -> None:
+    handles = HandleTable("job-1")
+    state = StateHandle(kind="env", name="OW_STATE")
+    assert handles.issued_test("t.py::test_a") is None
+    assert handles.issued_state(state) is None
+    assert handles.test("t.py::test_a") == 0
+    assert handles.issued_test("t.py::test_a") == 0
+    assert handles.state(state) == "H1"
+    assert handles.issued_state(state) == "H1"
+    assert handles.issued_test("t.py::test_b") is None
+    assert handles.test("t.py::test_b") == 1
