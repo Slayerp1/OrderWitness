@@ -5,6 +5,11 @@ their price) is reserved, and the attempt dispatched, before the provider is cal
 reply is written durably, then committed at the usage the provider reported. A failure
 during the call may have been billed, so the attempt is charged its worst case.
 
+A provider that says it did not process a request (rate-limited or overloaded) is asked
+again, at most twice, inside the same reservation and only while the wait ends before the
+search deadline. When the retries run out, the decision commits as an outage: one decision
+spent, no tokens.
+
 A decision committed earlier is never bought again. A run that derives the same request at
 the same step after a crash is answered from the stored reply, at no new cost, so a crash
 cannot buy a second sample from the model.
@@ -12,7 +17,9 @@ cannot buy a second sample from the model.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import random
+import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -43,8 +50,28 @@ from orderwitness.providers.base import (
     FinishReason,
     Message,
     Provider,
+    TransientProviderError,
     Usage,
 )
+
+MAX_RETRIES = 2
+"""Transient errors retried per decision, as the blueprint allows."""
+BACKOFF_MS = 500
+"""The first retry's backoff cap; it doubles with each retry."""
+MAX_BACKOFF_MS = 8_000
+
+Sleep = Callable[[int], None]
+"""Waits the given milliseconds."""
+Jitter = Callable[[int], int]
+"""A wait from 0 to the given cap, inclusive."""
+
+
+def _sleep(ms: int) -> None:
+    time.sleep(ms / 1000)
+
+
+def _full_jitter(cap: int) -> int:
+    return random.randint(0, cap)  # noqa: S311 - spreading retries, not secrecy
 
 
 class PromptTooLongError(LedgerError):
@@ -68,6 +95,8 @@ class ModelSwitchedError(LedgerError):
 class DecisionOutcome(StrEnum):
     REPLIED = "replied"
     """The provider answered; the registry has yet to judge the reply."""
+    OUTAGE = "outage"
+    """The provider never processed the request, even after the retries allowed."""
 
 
 class DecisionReceipt(StrictModel):
@@ -85,6 +114,9 @@ class DecisionReceipt(StrictModel):
     request_id: str | None = None
     answered_by: str | None = None
     """The model that answered, as the provider reported it."""
+    retries: int = Field(default=0, ge=0, le=MAX_RETRIES)
+    """Transient errors retried inside this attempt's reservation."""
+    waited_ms: int = Field(default=0, ge=0)
     wall_ms: int = Field(ge=0)
 
     @property
@@ -149,6 +181,8 @@ class MeteredDecisions:
         max_input_tokens: int = MAX_INPUT_TOKENS,
         max_output_tokens: int = MAX_OUTPUT_TOKENS,
         timeout_ms: int = DECISION_TIMEOUT_MS,
+        sleep: Sleep = _sleep,
+        jitter: Jitter = _full_jitter,
     ) -> None:
         if lease is not None and lease.run_id != run_id:
             raise ValueError("the lease is for another run")
@@ -160,6 +194,8 @@ class MeteredDecisions:
             )
         if timeout_ms < 1:
             raise ValueError("the call timeout must be positive")
+        if ttl_ms <= timeout_ms:
+            raise ValueError("the lease must outlast one call")
         self.provider = provider
         self.ledger = ledger
         self.store = store
@@ -169,6 +205,8 @@ class MeteredDecisions:
         self.max_input_tokens = max_input_tokens
         self.max_output_tokens = max_output_tokens
         self.timeout_ms = timeout_ms
+        self.sleep = sleep
+        self.jitter = jitter
         self.reused: list[int] = []
         """Steps answered from a stored reply."""
         self.paid: list[str] = []
@@ -239,15 +277,36 @@ class MeteredDecisions:
         )
         self.ledger.dispatch(lease, key)
         started = self.ledger.now()
-        limits = CallLimits(
-            max_output_tokens=cap,
-            timeout_ms=max(1, min(self.timeout_ms, run.search_deadline_ms - started)),
-        )
-        try:
-            reply = self.provider.decide(messages, schema, limits)
-        except BaseException:
-            self.ledger.lose(lease, key)
-            raise
+        deadline = run.search_deadline_ms
+        retries = waited = 0
+        while True:
+            limits = CallLimits(
+                max_output_tokens=cap,
+                timeout_ms=max(1, min(self.timeout_ms, deadline - self.ledger.now())),
+            )
+            try:
+                reply = self.provider.decide(messages, schema, limits)
+            except TransientProviderError as busy:
+                wait = None if retries == MAX_RETRIES else self._backoff(retries, busy)
+                if wait is None or self.ledger.now() + wait >= deadline:
+                    outage = DecisionReceipt(
+                        key=key,
+                        request_digest=request,
+                        pinned_model=self.provider.model_id,
+                        outcome=DecisionOutcome.OUTAGE,
+                        retries=retries,
+                        waited_ms=waited,
+                        wall_ms=max(0, self.ledger.now() - started),
+                    )
+                    return self._committed(lease, key, outage)
+                lease = self.lease = self.ledger.renew(lease, ttl_ms=wait + self.ttl_ms)
+                self.sleep(wait)
+                retries, waited = retries + 1, waited + wait
+                continue
+            except BaseException:
+                self.ledger.lose(lease, key)
+                raise
+            break
         used = reply.usage
         if used.input_tokens > measured or used.output_tokens > cap:
             self.ledger.lose(lease, key)
@@ -266,8 +325,18 @@ class MeteredDecisions:
             api_microusd=pricing.cost(used.input_tokens, used.output_tokens),
             request_id=reply.request_id,
             answered_by=reply.model_id,
+            retries=retries,
+            waited_ms=waited,
             wall_ms=max(0, self.ledger.now() - started),
         )
+        return self._committed(lease, key, receipt)
+
+    def _backoff(self, retries: int, busy: TransientProviderError) -> int:
+        """The larger of the provider's Retry-After and an exponential backoff with full jitter."""
+        jittered = self.jitter(min(MAX_BACKOFF_MS, BACKOFF_MS * 2**retries))
+        return max(busy.retry_after_ms or 0, jittered)
+
+    def _committed(self, lease: Lease, key: str, receipt: DecisionReceipt) -> Decided:
         stored = self.store.put(key, receipt)
         self.ledger.commit(lease, key, actual=receipt.actual, receipt_digest=stored)
         self.paid.append(key)

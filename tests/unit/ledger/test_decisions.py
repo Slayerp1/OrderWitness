@@ -69,7 +69,7 @@ def metered(
     store: DecisionStore,
     lease: Lease | None,
     run_id: str,
-    **options: int,
+    **options: Any,
 ) -> MeteredDecisions:
     return MeteredDecisions(
         provider, ledger, store, run_id=run_id, lease=lease, ttl_ms=TTL, **options
