@@ -51,6 +51,17 @@ def test_the_verifier_never_imports_the_controller_cli(path: Path) -> None:
     assert "orderwitness.cli" not in imports(path)
 
 
+@pytest.mark.parametrize("path", sorted((PACKAGE / "verifier").rglob("*.py")), ids=str)
+def test_the_verifier_never_imports_a_model_provider(path: Path) -> None:
+    assert not {name for name in imports(path) if name.startswith("orderwitness.providers")}
+
+
+@pytest.mark.parametrize("path", sorted((PACKAGE / "providers").rglob("*.py")), ids=str)
+def test_a_model_provider_cannot_reach_execution_or_the_ledger(path: Path) -> None:
+    reachable = {name.split(".")[1] for name in imports(path) if name.startswith("orderwitness.")}
+    assert not reachable & {"sandbox", "probe", "ledger", "tools", "verifier", "cli"}
+
+
 @pytest.mark.parametrize("relative", PUBLIC_CHECKING)
 def test_checking_a_verdict_needs_no_private_key_code(relative: str) -> None:
     assert not imports(PACKAGE / relative) & VERIFIER_PRIVATE
