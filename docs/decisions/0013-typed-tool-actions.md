@@ -64,3 +64,24 @@ exported as plain JSON Schema, so the local grammar and a hosted tool definition
   controller. Until then the registry is exercised with stand-in handlers.
 - Not decided here: tool descriptions for the prompt, token accounting and the provider adapter. Those come with
   the local model.
+
+## Amendment, 2026-12-13: the probe and evidence handlers
+
+The first two handlers are real; locate, read and submit come with the code index and the controller.
+
+- **Probe** resolves the decision's test and state handles through the job's table and replays the named tests,
+  then the victim, in a fresh guest. The `restore` recipe restores the one issued state handle at the victim's
+  boundary. Every replay goes through the metered runner (ADR 0012): paid for before it starts, its receipt kept
+  beside the ledger, and the restore part of its dispatch key. The metered runner itself refuses sham, transfer and
+  capture. A replay that hit its time limit, ran other tests than asked, did not finish, or whose restore the guest
+  did not apply is a typed failure (`TIMEOUT`, `DRIFT`, `SETUP`, `UNSUPPORTED`) that names its receipt; a guest
+  that never started is `SETUP` and is charged in full.
+- **What the model sees of a replay** is derived from the stored receipt alone: the victim's outcome against the
+  target, the invalid-evidence reason, the tests that ran as handles (a test this job never issued is counted,
+  not named), the normalized failure phase and exception type, the duration, and the restored handle with whether
+  it had changed. The output tail, assertion messages, source locations and captured values never cross. Whether a
+  probe was paid for or answered from an earlier receipt stays in the ledger: a replayed job must show the model
+  exactly what it saw the first time.
+- **Evidence** shows the named receipts of this job again, only the fields asked for, after checking each is the
+  receipt the ledger committed. Each lookup is one read, reserved as one tool call (ADR 0014's metering, applied to
+  reads), so reads count against the job's 48 tool calls.
