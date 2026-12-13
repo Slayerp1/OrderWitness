@@ -70,7 +70,9 @@ class Job:
         self.handles = table()
 
     def probe(self, ordered: list[int], recipe: str, handle: str | None = None) -> ToolResult:
-        args: dict[str, Any] = {"ordered_ids": ordered, "victim_id": 4, "recipe": recipe}
+        args: dict[str, Any] = {"victim_id": 4, "recipe": recipe}
+        if ordered:
+            args["ordered_ids"] = ordered
         if handle is not None:
             args["handle"] = handle
         return self.registry.handle(json.dumps({"action": "probe", "args": args}), self.handles)

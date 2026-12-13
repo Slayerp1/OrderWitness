@@ -97,7 +97,10 @@ class Registry:
         try:
             decision = DECISION.validate_json(text)
         except ValidationError as error:
-            if any(problem["type"] == "union_tag_invalid" for problem in error.errors()):
+            if any(
+                problem["type"] == "union_tag_invalid" and not problem["loc"]
+                for problem in error.errors()
+            ):
                 return _refused(None, Refusal.UNKNOWN_TOOL, f"known actions: {_known()}")
             return _refused(_tool(parsed), Refusal.BAD_ARGS, _describe(error))
         missing = handles.unresolved(decision)

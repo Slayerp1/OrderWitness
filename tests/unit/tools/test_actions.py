@@ -115,24 +115,59 @@ def test_an_invented_action_is_refused() -> None:
 
 
 @pytest.mark.parametrize(
-    ("changes", "message"),
+    ("changes", "problem"),
     [
-        ({"recipe": "alone"}, "only the victim"),
-        ({"ordered_ids": [], "recipe": "pair"}, "at least one test"),
-        ({"recipe": "restore"}, "exactly when the recipe is restore"),
-        ({"handle": "H2"}, "exactly when the recipe is restore"),
-        ({"ordered_ids": [4, 4]}, "only once"),
-        ({"ordered_ids": [4, 9]}, "victim runs last"),
+        ({"recipe": "alone"}, "extra_forbidden"),
+        ({"ordered_ids": [], "recipe": "pair"}, "too_short"),
+        ({"recipe": "restore"}, "missing"),
+        ({"handle": "H2"}, "extra_forbidden"),
+        ({"recipe": "replay"}, "union_tag_invalid"),
     ],
 )
-def test_a_probe_must_make_sense_for_its_recipe(changes: dict[str, Any], message: str) -> None:
+def test_a_probe_has_exactly_the_fields_its_recipe_takes(
+    changes: dict[str, Any], problem: str
+) -> None:
+    with pytest.raises(ValidationError) as refused:
+        parse("probe", with_args("probe", **changes))
+    assert problem in {error["type"] for error in refused.value.errors()}
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"ordered_ids": [4, 4]}, "only once"),
+        ({"ordered_ids": [4, 9]}, "victim runs last"),
+        ({"ordered_ids": [4, 9], "recipe": "restore", "handle": "H2"}, "victim runs last"),
+    ],
+)
+def test_an_order_names_each_test_once_and_never_the_victim(
+    changes: dict[str, Any], message: str
+) -> None:
     with pytest.raises(ValidationError, match=message):
         parse("probe", with_args("probe", **changes))
 
 
 def test_alone_runs_the_victim_by_itself() -> None:
-    decision = parse("probe", {"ordered_ids": [], "victim_id": 9, "recipe": "alone"})
-    assert decision.args.ordered_ids == ()
+    decision = parse("probe", {"victim_id": 9, "recipe": "alone"})
+    assert (decision.args.ordered_ids, decision.args.handle) == ((), None)
+    with pytest.raises(ValidationError):
+        parse("probe", {"ordered_ids": [], "victim_id": 9, "recipe": "alone"})
+
+
+def test_the_schema_itself_says_which_fields_each_recipe_and_claim_takes() -> None:
+    defs = decision_schema()["$defs"]
+
+    def fields(name: str) -> tuple[set[str], set[str]]:
+        shape = defs[name]
+        assert shape["additionalProperties"] is False
+        return set(shape["properties"]), set(shape["required"])
+
+    assert fields("AloneArgs") == ({"recipe", "victim_id"}, {"recipe", "victim_id"})
+    assert fields("PairArgs")[0] == {"recipe", "victim_id", "ordered_ids"}
+    assert "handle" in fields("RestoreArgs")[1]
+    assert "handle" in fields("MechanismClaim")[1]
+    assert "handle" not in fields("WitnessClaim")[0]
+    assert defs["PairArgs"]["properties"]["ordered_ids"]["minItems"] == 1
 
 
 @pytest.mark.parametrize(
@@ -175,16 +210,23 @@ def test_the_caps_themselves_are_allowed() -> None:
 
 
 @pytest.mark.parametrize(
-    ("changes", "message"),
+    ("changes", "problem"),
     [
-        ({"handle": None}, "names a state handle"),
-        ({"claim_level": "order_witness"}, "names none"),
-        ({"victim": 4}, "different tests"),
+        ({"handle": None}, "string_type"),
+        ({"claim_level": "order_witness"}, "extra_forbidden"),
+        ({"victim": 4}, "value_error"),
     ],
 )
-def test_a_submission_claims_only_what_it_names(changes: dict[str, Any], message: str) -> None:
-    with pytest.raises(ValidationError, match=message):
+def test_a_submission_claims_only_what_it_names(changes: dict[str, Any], problem: str) -> None:
+    with pytest.raises(ValidationError) as refused:
         parse("submit", with_args("submit", **changes))
+    assert problem in {error["type"] for error in refused.value.errors()}
+
+
+def test_an_order_witness_names_no_handle() -> None:
+    witness = {key: value for key, value in VALID["submit"].items() if key != "handle"}
+    decision = parse("submit", witness | {"claim_level": "order_witness"})
+    assert decision.args.handle is None
 
 
 def test_free_text_is_bounded() -> None:

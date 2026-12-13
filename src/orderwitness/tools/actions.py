@@ -95,25 +95,57 @@ class ReadArgs(StrictModel):
     lines: int = Field(ge=1, le=MAX_READ_LINES)
 
 
-class ProbeArgs(StrictModel):
-    ordered_ids: tuple[TestHandle, ...] = Field(max_length=MAX_ORDER)
-    victim_id: TestHandle
+class _ProbeArgs(StrictModel):
     recipe: ProbeRecipe
-    handle: StateId | None = None
+    victim_id: TestHandle
+
+
+class AloneArgs(_ProbeArgs):
+    """Only the victim, in a fresh process."""
+
+    recipe: Literal[ProbeRecipe.ALONE]
+
+    @property
+    def ordered_ids(self) -> tuple[int, ...]:
+        return ()
+
+    @property
+    def handle(self) -> None:
+        return None
+
+
+class _OrderedArgs(_ProbeArgs):
+    ordered_ids: tuple[TestHandle, ...] = Field(min_length=1, max_length=MAX_ORDER)
+    """The tests that run before the victim, in order; never the victim itself."""
 
     @model_validator(mode="after")
-    def _check_recipe(self) -> Self:
+    def _check_order(self) -> Self:
         if len(set(self.ordered_ids)) != len(self.ordered_ids):
             raise ValueError("a test may appear only once in the order")
         if self.victim_id in self.ordered_ids:
             raise ValueError("the victim runs last and is not part of ordered_ids")
-        if self.recipe is ProbeRecipe.ALONE and self.ordered_ids:
-            raise ValueError("the alone recipe runs only the victim: ordered_ids must be empty")
-        if self.recipe is not ProbeRecipe.ALONE and not self.ordered_ids:
-            raise ValueError(f"the {self.recipe} recipe needs at least one test before the victim")
-        if (self.recipe is ProbeRecipe.RESTORE) != (self.handle is not None):
-            raise ValueError("a state handle is given exactly when the recipe is restore")
         return self
+
+
+class PairArgs(_OrderedArgs):
+    """The ordered tests, then the victim, with nothing restored."""
+
+    recipe: Literal[ProbeRecipe.PAIR]
+
+    @property
+    def handle(self) -> None:
+        return None
+
+
+class RestoreArgs(_OrderedArgs):
+    """The ordered tests, then the victim, with one state handle restored at its boundary."""
+
+    recipe: Literal[ProbeRecipe.RESTORE]
+    handle: StateId
+
+
+ProbeArgs = Annotated[AloneArgs | PairArgs | RestoreArgs, Field(discriminator="recipe")]
+"""One variant per recipe, so the schema itself says which fields each recipe takes."""
 
 
 class EvidenceArgs(StrictModel):
@@ -121,21 +153,39 @@ class EvidenceArgs(StrictModel):
     fields: tuple[EvidenceField, ...] = Field(min_length=1, max_length=len(EvidenceField))
 
 
-class SubmitArgs(StrictModel):
+class _SubmitArgs(StrictModel):
+    claim_level: ClaimLevel
     polluter: TestHandle
     victim: TestHandle
-    handle: StateId | None = None
     span_ids: tuple[SpanId, ...] = Field(max_length=MAX_SPANS)
     evidence_ids: tuple[EventId, ...] = Field(min_length=1, max_length=MAX_EVIDENCE)
-    claim_level: ClaimLevel
 
     @model_validator(mode="after")
-    def _check_claim(self) -> Self:
+    def _check_tests(self) -> Self:
         if self.polluter == self.victim:
             raise ValueError("the polluter and the victim are different tests")
-        if (self.claim_level is ClaimLevel.MECHANISM) != (self.handle is not None):
-            raise ValueError("a mechanism claim names a state handle; an order witness names none")
         return self
+
+
+class MechanismClaim(_SubmitArgs):
+    """An order witness and the one state handle that explains it."""
+
+    claim_level: Literal[ClaimLevel.MECHANISM]
+    handle: StateId
+
+
+class WitnessClaim(_SubmitArgs):
+    """An order witness alone: the pair, and no state handle."""
+
+    claim_level: Literal[ClaimLevel.ORDER_WITNESS]
+
+    @property
+    def handle(self) -> None:
+        return None
+
+
+SubmitArgs = Annotated[MechanismClaim | WitnessClaim, Field(discriminator="claim_level")]
+"""A mechanism claim names a handle and an order witness names none, in the schema itself."""
 
 
 class StopArgs(StrictModel):
