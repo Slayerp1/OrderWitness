@@ -90,6 +90,18 @@ class HandleTable:
         """The ID already issued for ``handle``, without issuing one."""
         return self._state_ids.get(handle)
 
+    def issued_tests(self) -> tuple[int, ...]:
+        return tuple(range(len(self._tests)))
+
+    def issued_spans(self) -> tuple[str, ...]:
+        return tuple(self._spans)
+
+    def issued_states(self) -> tuple[str, ...]:
+        return tuple(self._states)
+
+    def issued_events(self) -> tuple[str, ...]:
+        return tuple(self._events)
+
     def node(self, handle: int) -> str:
         if not 0 <= handle < len(self._tests):
             raise UnresolvedHandleError(f"test {handle} was not issued for this job")
