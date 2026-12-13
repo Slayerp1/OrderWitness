@@ -91,3 +91,6 @@ QWEN_CODER_1_5B = LocalModelPin(
     chat_template_sha256="4e9918361c284a93880606d182d64da6a9fe97cdc1f5c5a78c1c8840444246fc",
 )
 """The small comparator: the blueprint's low-memory model, run first on an 8 GB machine."""
+
+PINS = {pin.name: pin for pin in (QWEN_CODER_1_5B,)}
+"""Every pinned local model, by name."""

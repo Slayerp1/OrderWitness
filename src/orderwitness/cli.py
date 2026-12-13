@@ -34,6 +34,8 @@ from orderwitness.ledger.errors import LedgerError
 from orderwitness.ledger.metered import MeteredSearch, ReceiptStore, metered_search
 from orderwitness.ledger.records import digest
 from orderwitness.ledger.store import Ledger
+from orderwitness.model_smoke import describe as describe_smoke
+from orderwitness.model_smoke import smoke_local_model
 from orderwitness.models.candidate import Candidate
 from orderwitness.models.enums import ProbeResult, Verdict
 from orderwitness.models.handle import StateHandle
@@ -56,6 +58,8 @@ from orderwitness.probe.witness import (
     WitnessReport,
     check_order_witness,
 )
+from orderwitness.providers.llama_server import ServerMismatchError, ServerStartError
+from orderwitness.providers.pins import PINS, QWEN_CODER_1_5B, WeightsError
 from orderwitness.sandbox import ContainerRunner, ContainerRunnerError, LocalRunner
 from orderwitness.tree import tree_digest
 from orderwitness.verifier.manifest import VerdictRejectedError, check_verdict
@@ -93,6 +97,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_export_parser(commands)
     _add_replay_parser(commands)
     _add_review_parser(commands)
+    _add_model_smoke_parser(commands)
     return parser
 
 
@@ -327,6 +332,36 @@ def _add_review_parser(commands: argparse._SubParsersAction[argparse.ArgumentPar
     review.add_argument("--public-key", type=Path, help="require this verifier key")
 
 
+def _add_model_smoke_parser(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    smoke = commands.add_parser(
+        "model-smoke",
+        help="ask a pinned local model fixed synthetic decisions and record how it did",
+        description=(
+            "Serve a pinned local model with llama.cpp on a private socket, ask it fixed "
+            "synthetic decisions twice each through a throwaway ledger, and report how many "
+            "replies the registry accepts, whether repeats agree, latency and server memory. "
+            "Exit status 2 means the weights are not the pinned file and 3 means the model "
+            "server failed."
+        ),
+    )
+    smoke.add_argument(
+        "--model",
+        choices=sorted(PINS),
+        default=QWEN_CODER_1_5B.name,
+        help=f"which pinned model (default: {QWEN_CODER_1_5B.name})",
+    )
+    smoke.add_argument(
+        "--weights", type=Path, required=True, help="the model's GGUF file, downloaded by you"
+    )
+    smoke.add_argument(
+        "--server", default="llama-server", help="the llama.cpp server (default: llama-server)"
+    )
+    smoke.add_argument("--server-log", type=Path, help="keep the server's log in this file")
+    smoke.add_argument("--json", type=Path, help="also write the full record to this file")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -341,6 +376,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "export": _run_export,
         "replay": _run_replay,
         "review": _run_review,
+        "model-smoke": _run_model_smoke,
     }
     handler = handlers.get(args.command)
     if handler is None:
@@ -702,6 +738,21 @@ def _runner(
         project_environment=environment,
         scratch_copy=workspace is Workspace.SCRATCH_COPY,
     )
+
+
+def _run_model_smoke(args: argparse.Namespace) -> int:
+    pin = PINS[args.model]
+    try:
+        record = smoke_local_model(pin, args.weights, command=(args.server,), log=args.server_log)
+    except WeightsError as error:
+        raise InputError(str(error)) from error
+    except (ServerStartError, ServerMismatchError) as error:
+        print(f"ow model-smoke: the model server failed: {error}", file=sys.stderr)
+        return EXIT_INFRASTRUCTURE
+    if args.json is not None:
+        args.json.write_text(record.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    print(describe_smoke(record))
+    return EXIT_OK
 
 
 def _write_report(
