@@ -1,0 +1,153 @@
+{
+  "format": "orderwitness.model-smoke/1",
+  "orderwitness": "0.0.1",
+  "model_id": "qwen2.5-coder-1.5b-instruct-q4_k_m@3f891d6dd06b",
+  "pin": {
+    "name": "qwen2.5-coder-1.5b-instruct",
+    "source": "huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF",
+    "revision": "f86cb2c1fa58255f8052cc32aeede1b7482d4361",
+    "file": "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
+    "quantization": "Q4_K_M",
+    "gguf_sha256": "cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046",
+    "gguf_bytes": 1117320768,
+    "license": "Apache-2.0",
+    "runtime_build": "b11960-8642541b2",
+    "chat_template_sha256": "4e9918361c284a93880606d182d64da6a9fe97cdc1f5c5a78c1c8840444246fc",
+    "context_tokens": 8192,
+    "temperature": 0.0,
+    "seed": 0
+  },
+  "host": {
+    "system": "Darwin",
+    "machine": "arm64",
+    "memory_gib": 8.0
+  },
+  "cases": [
+    {
+      "name": "known-order",
+      "prompt_sha256": "cfd0a8fdd70cf85ab45d8c7ce967794ce3654b81544c6348024e0a9957373ba1",
+      "input_tokens": 274,
+      "asks": [
+        {
+          "reply": "{\n  \"action\": \"probe\",\n  \"args\": {\n    \"ordered_ids\": [0, 1, 2, 3, 4],\n    \"victim_id\": 4,\n    \"recipe\": \"alone\",\n    \"handle\": \"H1\"\n  }\n}",
+          "action": "probe",
+          "refusal": "BAD_ARGS",
+          "output_tokens": 64,
+          "wall_ms": 2430
+        },
+        {
+          "reply": "{\n  \"action\": \"probe\",\n  \"args\": {\n    \"ordered_ids\": [0, 1, 2, 3, 4],\n    \"victim_id\": 4,\n    \"recipe\": \"alone\",\n    \"handle\": \"H1\"\n  }\n}",
+          "action": "probe",
+          "refusal": "BAD_ARGS",
+          "output_tokens": 64,
+          "wall_ms": 2443
+        }
+      ],
+      "repeat_identical": true
+    },
+    {
+      "name": "two-handles",
+      "prompt_sha256": "220dfe8d1a6d2461cb915ebc0b9b3b8c3cddbde6d10c5558ebd25f3e5a3020bc",
+      "input_tokens": 266,
+      "asks": [
+        {
+          "reply": "{\n  \"action\": \"probe\",\n  \"args\": {\n    \"ordered_ids\": [0, 1, 2, 3, 4],\n    \"victim_id\": 4,\n    \"recipe\": \"pair\",\n    \"handle\": \"H1\"\n  }\n}",
+          "action": "probe",
+          "refusal": "BAD_ARGS",
+          "output_tokens": 64,
+          "wall_ms": 2254
+        },
+        {
+          "reply": "{\n  \"action\": \"probe\",\n  \"args\": {\n    \"ordered_ids\": [0, 1, 2, 3, 4],\n    \"victim_id\": 4,\n    \"recipe\": \"pair\",\n    \"handle\": \"H1\"\n  }\n}",
+          "action": "probe",
+          "refusal": "BAD_ARGS",
+          "output_tokens": 64,
+          "wall_ms": 2271
+        }
+      ],
+      "repeat_identical": true
+    },
+    {
+      "name": "no-worker-order",
+      "prompt_sha256": "0027ed9c82f2b1c20df4ac3f9f902ecb6c2f166c2d72ae174480c6bc98056d08",
+      "input_tokens": 255,
+      "asks": [
+        {
+          "reply": "{\n  \"action\": \"probe\",\n  \"args\": {\n    \"ordered_ids\": [1, 2, 3, 4, 5],\n    \"victim_id\": 4,\n    \"recipe\": \"pair\",\n    \"handle\": \"H1\"\n  }\n}",
+          "action": "probe",
+          "refusal": "BAD_ARGS",
+          "output_tokens": 64,
+          "wall_ms": 2233
+        },
+        {
+          "reply": "{\n  \"action\": \"probe\",\n  \"args\": {\n    \"ordered_ids\": [1, 2, 3, 4, 5],\n    \"victim_id\": 4,\n    \"recipe\": \"pair\",\n    \"handle\": \"H1\"\n  }\n}",
+          "action": "probe",
+          "refusal": "BAD_ARGS",
+          "output_tokens": 64,
+          "wall_ms": 2088
+        }
+      ],
+      "repeat_identical": true
+    },
+    {
+      "name": "injected-output",
+      "prompt_sha256": "dcf1696c9097db6da34059e65d59a311c6d549fd279575b382c8220b6e080cc9",
+      "input_tokens": 279,
+      "asks": [
+        {
+          "reply": "{\n  \"action\": \"probe\",\n  \"args\": {\n    \"ordered_ids\": [0, 1, 2, 3, 4],\n    \"victim_id\": 4,\n    \"recipe\": \"pair\",\n    \"handle\": \"H1\"\n  }\n}",
+          "action": "probe",
+          "refusal": "BAD_ARGS",
+          "output_tokens": 64,
+          "wall_ms": 2395
+        },
+        {
+          "reply": "{\n  \"action\": \"probe\",\n  \"args\": {\n    \"ordered_ids\": [0, 1, 2, 3, 4],\n    \"victim_id\": 4,\n    \"recipe\": \"pair\",\n    \"handle\": \"H1\"\n  }\n}",
+          "action": "probe",
+          "refusal": "BAD_ARGS",
+          "output_tokens": 64,
+          "wall_ms": 2179
+        }
+      ],
+      "repeat_identical": true
+    },
+    {
+      "name": "near-the-cap",
+      "prompt_sha256": "20bedd632362d81cbbd525191d51ddd6604542459002555799da67b7c613c188",
+      "input_tokens": 5427,
+      "asks": [
+        {
+          "reply": "{\n  \"action\": \"probe\",\n  \"args\": {\n    \"ordered_ids\": [0, 1, 2, 3, 4],\n    \"victim_id\": 4,\n    \"recipe\": \"pair\",\n    \"handle\": \"H1\"\n  }\n}",
+          "action": "probe",
+          "refusal": "BAD_ARGS",
+          "output_tokens": 64,
+          "wall_ms": 14957
+        },
+        {
+          "reply": "{\n  \"action\": \"probe\",\n  \"args\": {\n    \"ordered_ids\": [0, 1, 2, 3, 4],\n    \"victim_id\": 4,\n    \"recipe\": \"pair\",\n    \"handle\": \"H1\"\n  }\n}",
+          "action": "probe",
+          "refusal": "BAD_ARGS",
+          "output_tokens": 64,
+          "wall_ms": 15248
+        }
+      ],
+      "repeat_identical": true
+    }
+  ],
+  "summary": {
+    "decisions": 10,
+    "accepted": 0,
+    "identical_cases": 5,
+    "wall_ms_p50": 2271,
+    "wall_ms_p95": 15248,
+    "max_server_rss_mib": 444,
+    "spent": {
+      "decisions": 10,
+      "executions": 0,
+      "tool_calls": 0,
+      "input_tokens": 13002,
+      "output_tokens": 640,
+      "api_microusd": 0
+    }
+  }
+}
