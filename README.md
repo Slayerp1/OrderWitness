@@ -455,6 +455,7 @@ upstream projects. Only the separate `reproduce` workflow does, and only when st
 | [0011](docs/decisions/0011-module-attribute-handles.md) | Module-attribute state handles with JSON values, restored in place |
 | [0012](docs/decisions/0012-job-ledger.md) | A SQLite job ledger with worst-case reservations and fenced leases |
 | [0013](docs/decisions/0013-typed-tool-actions.md) | Typed tool actions, issued handles and a registry that refuses before dispatch |
+| [0014](docs/decisions/0014-provider-boundary.md) | One provider contract, and every model call paid for through the ledger |
 
 ## Data and attribution
 
