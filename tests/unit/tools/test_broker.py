@@ -8,8 +8,10 @@ from typing import Any
 import pytest
 
 from orderwitness.ledger.budget import DEFAULT_BUDGET, Charge
+from orderwitness.ledger.durable import ReceiptStoreError
 from orderwitness.ledger.metered import MeteredRunner, ReceiptStore
-from orderwitness.ledger.records import AttemptState, Lease, RunPhase
+from orderwitness.ledger.reads import MeteredReads
+from orderwitness.ledger.records import AttemptKind, AttemptState, Lease, RunPhase
 from orderwitness.ledger.store import Ledger
 from orderwitness.sandbox import ContainerRunnerError, Intervention, RunReceipt
 from orderwitness.tools.broker import Broker
@@ -62,8 +64,9 @@ class Job:
             lease=lease,
             ttl_ms=TTL,
         )
+        self.reads = MeteredReads(ledger, run_id=lease.run_id, lease=lease, ttl_ms=TTL)
         self.registry = Registry()
-        Broker(self.runner, Path("unused"), TARGET).register(self.registry)
+        Broker(self.runner, self.reads, Path("unused"), TARGET).register(self.registry)
         self.handles = table()
 
     def probe(self, ordered: list[int], recipe: str, handle: str | None = None) -> ToolResult:
@@ -71,6 +74,10 @@ class Job:
         if handle is not None:
             args["handle"] = handle
         return self.registry.handle(json.dumps({"action": "probe", "args": args}), self.handles)
+
+    def evidence(self, events: list[str], fields: list[str]) -> ToolResult:
+        decision = {"action": "evidence", "args": {"event_ids": events, "fields": fields}}
+        return self.registry.handle(json.dumps(decision), self.handles)
 
 
 def test_a_pair_probe_replays_the_named_tests_and_returns_an_observation(
@@ -198,3 +205,53 @@ def test_a_guest_that_never_started_is_a_setup_failure_charged_in_full(
     (attempt,) = ledger.attempts(lease.run_id)
     assert attempt.state is AttemptState.LOST
     assert ledger.run(lease.run_id).spent == Charge.probe()
+
+
+def test_evidence_shows_the_named_receipts_again_as_one_paid_read(
+    ledger: Ledger, lease: Lease, tmp_path: Path
+) -> None:
+    job = Job(ledger, lease, tmp_path)
+    probed = json.loads(job.probe([2], "pair").output)
+    json.loads(job.probe([0, 2], "restore", "H1").output)
+    result = job.evidence(["E2", "E1"], ["outcome", "changed_handles"])
+    assert result.ok, result.message
+    assert json.loads(result.output) == [
+        {"event": "E2", "outcome": "pass", "restored": "H1", "restore_changed": True},
+        {"event": "E1", "outcome": probed["outcome"]},
+    ]
+    kinds = [a.kind for a in ledger.attempts(lease.run_id)]
+    assert kinds == [AttemptKind.PROBE, AttemptKind.PROBE, AttemptKind.READ]
+    assert ledger.run(lease.run_id).spent == Charge.probe() + Charge.probe() + Charge.read()
+    assert len(job.inner.calls) == 2
+
+
+def test_evidence_of_a_receipt_this_job_never_issued_is_refused_unpaid(
+    ledger: Ledger, lease: Lease, tmp_path: Path
+) -> None:
+    job = Job(ledger, lease, tmp_path)
+    job.probe([2], "pair")
+    result = job.evidence(["E2"], ["outcome"])
+    assert (result.dispatched, result.code) == (False, "INVALID_REF")
+    assert [a.kind for a in ledger.attempts(lease.run_id)] == [AttemptKind.PROBE]
+
+
+def test_evidence_never_shows_a_receipt_changed_on_disk(
+    ledger: Ledger, lease: Lease, tmp_path: Path
+) -> None:
+    job = Job(ledger, lease, tmp_path)
+    job.probe([2], "pair")
+    path = job.runner.receipts.path(job.handles.event_of("E1"))
+    path.write_text(path.read_text().replace('"wall_ms":10', '"wall_ms":11'))
+    with pytest.raises(ReceiptStoreError, match="not the one committed"):
+        job.evidence(["E1"], ["duration"])
+    read = ledger.attempts(lease.run_id)[-1]
+    assert (read.kind, read.state) == (AttemptKind.READ, AttemptState.LOST)
+
+
+def test_the_runner_and_the_reads_must_belong_to_one_run(
+    ledger: Ledger, lease: Lease, tmp_path: Path
+) -> None:
+    job = Job(ledger, lease, tmp_path)
+    other = MeteredReads(ledger, run_id="r-other", lease=None, ttl_ms=TTL)
+    with pytest.raises(ValueError, match="different runs"):
+        Broker(job.runner, other, Path("unused"), TARGET)

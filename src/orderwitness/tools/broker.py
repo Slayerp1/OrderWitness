@@ -3,19 +3,24 @@
 A handler resolves the decision's handles through the job's table, so nothing a model wrote
 reaches execution: the broker owns the node IDs, the project and the interventions. Every
 replay goes through the metered runner, so it is paid for before it starts and its receipt
-is kept, and the model is shown only the observation.
+is kept, and the model is shown only the observation. Looking a receipt up again is a read,
+paid for as one tool call, and shows the same observation the probe did.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
+from orderwitness.ledger.durable import ReceiptStoreError
 from orderwitness.ledger.metered import MeteredRunner
+from orderwitness.ledger.reads import MeteredReads
+from orderwitness.ledger.records import AttemptState, canonical_json, digest
 from orderwitness.models.signature import FailureSignature
 from orderwitness.probe.classify import InvalidReason
 from orderwitness.sandbox.container import ContainerRunnerError
 from orderwitness.sandbox.intervention import Intervention
-from orderwitness.tools.actions import Decision, ProbeDecision, Tool
+from orderwitness.sandbox.receipt import RunReceipt
+from orderwitness.tools.actions import Decision, EvidenceDecision, ProbeDecision, Tool
 from orderwitness.tools.handles import HandleTable
 from orderwitness.tools.observe import observe, render, to_text
 from orderwitness.tools.registry import Registry, ToolFailureError
@@ -27,15 +32,25 @@ BROKEN = frozenset({InvalidReason.STREAM_ERROR, InvalidReason.INCOMPLETE})
 
 
 class Broker:
-    """Runs the probes a job's decisions ask for, against one project and target failure."""
+    """Runs the probes a job's decisions ask for, and shows their receipts again on request."""
 
-    def __init__(self, runner: MeteredRunner, project: Path, target: FailureSignature) -> None:
+    def __init__(
+        self,
+        runner: MeteredRunner,
+        reads: MeteredReads,
+        project: Path,
+        target: FailureSignature,
+    ) -> None:
+        if reads.run_id != runner.run_id:
+            raise ValueError("the runner and the reads belong to different runs")
         self.runner = runner
+        self.reads = reads
         self.project = project
         self.target = target
 
     def register(self, registry: Registry) -> None:
         registry.register(Tool.PROBE, self.probe)
+        registry.register(Tool.EVIDENCE, self.evidence)
 
     def probe(self, decision: Decision, handles: HandleTable) -> str:
         """Replay the named tests, then the victim, in a fresh guest, restoring one handle if asked.
@@ -75,3 +90,30 @@ class Broker:
                 f"the restore could not be applied to {args.handle} (receipt {event})",
             )
         return to_text(render(observed))
+
+    def evidence(self, decision: Decision, handles: HandleTable) -> str:
+        """Show again the named receipts of this job, only the fields asked for, in that order."""
+        if not isinstance(decision, EvidenceDecision):
+            raise TypeError(f"the evidence handler was given a {decision.action} decision")
+        args = decision.args
+        request = digest(canonical_json(args.model_dump(mode="json")))
+
+        def answer() -> str:
+            shown = []
+            for event in args.event_ids:
+                receipt = self._committed(handles.event_of(event))
+                observed = observe(receipt, event=event, target=self.target, handles=handles)
+                shown.append(render(observed, args.fields))
+            return to_text(shown)
+
+        return self.reads.read(Tool.EVIDENCE.value, request, answer).text
+
+    def _committed(self, key: str) -> RunReceipt:
+        """The receipt the ledger committed for ``key``, exactly as it was committed."""
+        attempt = self.runner.ledger.attempt(key)
+        stored = self.runner.receipts.get(key)
+        if attempt.state is not AttemptState.COMMITTED or stored is None:
+            raise ReceiptStoreError(f"no committed receipt for {key}")
+        if stored[0] != attempt.receipt_digest:
+            raise ReceiptStoreError(f"the receipt stored for {key} is not the one committed")
+        return stored[1]
