@@ -39,6 +39,7 @@ from orderwitness.ledger.records import (
     canonical_json,
     digest,
 )
+from orderwitness.ledger.resume import FoundReceipt
 from orderwitness.ledger.store import Ledger
 from orderwitness.models.base import StrictModel
 from orderwitness.providers.base import (
@@ -135,6 +136,15 @@ class DecisionStore(DurableStore[DecisionReceipt]):
 
     def __init__(self, directory: Path) -> None:
         super().__init__(directory, DecisionReceipt)
+
+    def find(self, attempt: Attempt) -> FoundReceipt | None:
+        """Resumption's lookup: a decision whose reply was stored cost what the reply reported."""
+        if attempt.kind is not AttemptKind.DECISION:
+            return None
+        stored = self.get(attempt.key)
+        if stored is None or stored[1].key != attempt.key:
+            return None
+        return FoundReceipt(digest=stored[0], actual=stored[1].actual)
 
 
 def request_digest(model_id: str, messages: Sequence[Message], schema: Mapping[str, Any]) -> str:

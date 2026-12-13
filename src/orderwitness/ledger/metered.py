@@ -57,10 +57,10 @@ class ReceiptStore(DurableStore[RunReceipt]):
 
     def find(self, attempt: Attempt) -> FoundReceipt | None:
         """Resumption's lookup: a probe that ran cost exactly its reservation."""
-        stored = self.get(attempt.key)
-        if stored is None or attempt.kind is not AttemptKind.PROBE:
+        if attempt.kind is not AttemptKind.PROBE:
             return None
-        return FoundReceipt(digest=stored[0], actual=Charge.probe())
+        stored = self.get(attempt.key)
+        return None if stored is None else FoundReceipt(digest=stored[0], actual=Charge.probe())
 
 
 def probe_key(run_id: str, index: int, order: Sequence[str], attempt: int = 1) -> str:

@@ -41,6 +41,15 @@ class FoundReceipt(StrictModel):
 ReceiptLookup = Callable[[Attempt], FoundReceipt | None]
 
 
+def any_receipt(*lookups: ReceiptLookup) -> ReceiptLookup:
+    """One lookup over several stores, such as replays' receipts and the model's replies."""
+
+    def find(attempt: Attempt) -> FoundReceipt | None:
+        return next((found for look in lookups if (found := look(attempt)) is not None), None)
+
+    return find
+
+
 class ResumeReport(StrictModel):
     run_id: str
     lease: Lease
