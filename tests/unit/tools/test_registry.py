@@ -14,6 +14,7 @@ from orderwitness.tools.registry import (
     Refusal,
     Registry,
     ToolFailureError,
+    ToolResult,
     cap_output,
 )
 
@@ -164,6 +165,28 @@ def test_an_undeclared_failure_is_a_bug_in_the_handler_not_a_result() -> None:
     result.register(Tool.PROBE, broken)
     with pytest.raises(RuntimeError, match="undeclared failure CLOSED"):
         result.handle(PAIR, handles())
+
+
+def test_a_typed_decision_is_dispatched_only_on_issued_handles() -> None:
+    probe = Recorder("target_fail")
+    table = handles()
+    tools = registry(probe=probe)
+    issued = tools.validate(PAIR, table)
+    assert not isinstance(issued, ToolResult)
+    assert tools.dispatch(issued, table).output == "target_fail"
+    stranger = HandleTable("job-2")
+    stranger.test("t.py::test_writer")
+    refused = tools.dispatch(issued, stranger)
+    assert (refused.code, refused.dispatched) == (Refusal.INVALID_REF, False)
+    assert refused.message == "not issued for this job: test 1"
+    assert len(probe.calls) == 1
+
+
+def test_the_registry_names_the_tools_it_can_run() -> None:
+    assert registry(probe=Recorder(), evidence=Recorder()).available() == {
+        Tool.PROBE,
+        Tool.EVIDENCE,
+    }
 
 
 def test_a_tool_has_one_handler() -> None:

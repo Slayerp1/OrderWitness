@@ -114,6 +114,22 @@ class Registry:
         decision = self.validate(raw, handles)
         if isinstance(decision, ToolResult):
             return decision
+        return self.dispatch(decision, handles)
+
+    def available(self) -> frozenset[Tool]:
+        """The tools that have a handler."""
+        return frozenset(self._handlers)
+
+    def dispatch(self, decision: Decision, handles: HandleTable) -> ToolResult:
+        """Run the handler of a decision that is already typed, after checking its handles.
+
+        The controller's own decisions are built typed, so they skip parsing but not the
+        handle check: a fixed policy can no more name an unissued handle than a model can.
+        """
+        missing = handles.unresolved(decision)
+        if missing:
+            message = "not issued for this job: " + ", ".join(missing)
+            return _refused(decision.action, Refusal.INVALID_REF, message)
         handler = self._handlers.get(decision.action)
         if handler is None:
             return _refused(decision.action, Refusal.UNKNOWN_TOOL, "this tool is not available")
