@@ -7,8 +7,8 @@ from typing import Any
 import pytest
 
 from orderwitness.models.handle import StateHandle
-from orderwitness.tools.actions import Tool, decision_schema
-from orderwitness.tools.grammar import NARROWED, job_schema
+from orderwitness.tools.actions import ProbeRecipe, Tool, decision_schema
+from orderwitness.tools.grammar import EXPLANATIONS, NARROWED, job_schema
 from orderwitness.tools.handles import HandleTable, Span
 from orderwitness.tools.registry import Registry, ToolResult
 
@@ -118,8 +118,12 @@ def references(node: Any) -> set[str]:
         job_schema(job(), VICTIM),
         job_schema(job(states=0, spans=0, events=0), VICTIM),
         job_schema(job(), VICTIM, {Tool.PROBE}),
+        job_schema(
+            job(states=3), VICTIM, recipes={ProbeRecipe.RESTORE}, polluter=2, explained=True
+        ),
+        job_schema(job(states=3), VICTIM, recipes={ProbeRecipe.RESTORE}, restorable=set()),
     ],
-    ids=["full", "bare", "probe-only"],
+    ids=["full", "bare", "probe-only", "stage", "stage-tried"],
 )
 def test_no_definition_is_left_that_nothing_refers_to(schema: dict[str, Any]) -> None:
     assert set(schema["$defs"]) == references(schema)
@@ -180,3 +184,54 @@ def test_every_narrowed_choice_is_one_the_general_schema_and_the_registry_accept
         judged = Registry().validate(json.dumps(decision), handles)
         assert not isinstance(judged, ToolResult), judged
         assert judged.action == decision["action"]
+
+
+def stage(**narrowing: Any) -> dict[str, Any]:
+    """The schema of a job that witnessed test 2 polluting, with three handles issued."""
+    return job_schema(
+        job(states=3),
+        VICTIM,
+        {Tool.PROBE, Tool.EVIDENCE, Tool.SUBMIT},
+        recipes={ProbeRecipe.RESTORE},
+        polluter=2,
+        **narrowing,
+    )
+
+
+def test_a_stage_holds_probes_to_restores_of_the_witnessed_pair_on_untried_handles() -> None:
+    schema = stage(restorable={"H1", "H3"})
+    defs = schema["$defs"]
+    assert actions(schema) == {"probe", "evidence", "submit", "stop"}
+    assert recipes(schema) == {"restore"}
+    order = defs["RestoreArgs"]["properties"]["ordered_ids"]
+    assert (order["items"]["enum"], order["minItems"], order["maxItems"]) == ([2], 1, 1)
+    assert defs["RestoreArgs"]["properties"]["handle"]["enum"] == ["H1", "H3"]
+    assert defs["MechanismClaim"]["properties"]["handle"]["enum"] == ["H1", "H2", "H3"]
+    for claim in ("MechanismClaim", "WitnessClaim"):
+        assert defs[claim]["properties"]["polluter"]["enum"] == [2]
+
+
+def test_with_every_handle_tried_a_stage_can_only_claim_read_or_stop() -> None:
+    schema = stage(restorable=set())
+    assert actions(schema) == {"evidence", "submit", "stop"}
+    assert "RestoreArgs" not in schema["$defs"]
+
+
+def test_an_explained_decision_states_its_prediction_or_reason_after_its_action() -> None:
+    defs = stage(explained=True)["$defs"]
+    for name, field in EXPLANATIONS.items():
+        properties = defs[name]["properties"]
+        assert list(properties)[:3] == ["action", "args", field]
+        assert properties[field]["minLength"] == 1
+        assert "default" not in properties[field]
+        assert set(defs[name]["required"]) == {"action", "args", field}
+    general = decision_schema()["$defs"]
+    assert "prediction" not in general["ProbeDecision"]["required"]
+    assert "default" in general["ProbeDecision"]["properties"]["prediction"]
+
+
+def test_a_stage_refuses_a_polluter_or_handle_the_job_never_issued() -> None:
+    with pytest.raises(ValueError, match="earlier test"):
+        job_schema(job(), VICTIM, polluter=VICTIM)
+    with pytest.raises(ValueError, match="restorable"):
+        stage(restorable={"H9"})

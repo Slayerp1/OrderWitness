@@ -7,6 +7,10 @@ order lists only the other tests and is never longer than their number, and stat
 spans and receipts are the ones issued so far. A variant that needs a handle the job does
 not have is left out, and so is an action left with no variant, or one the job cannot run.
 
+A job may narrow further for one stage of its work: offer only some probe recipes, hold
+every order and claim to one witnessed polluter, let a restore name only the handles not yet
+tried, and require each probe to state its prediction and each submission or stop its reason.
+
 Narrowing only removes choices: whatever a job's schema admits, the general schema admits.
 The registry still checks every reply against the handle table, and the rules no schema can
 state (no test twice in an order) stay validators.
@@ -19,7 +23,7 @@ from collections.abc import Collection
 from enum import Enum
 from typing import Any
 
-from orderwitness.tools.actions import Tool, decision_schema
+from orderwitness.tools.actions import ProbeRecipe, Tool, decision_schema
 from orderwitness.tools.handles import HandleTable
 
 
@@ -28,6 +32,7 @@ class Ref(Enum):
     PREDECESSOR = "predecessor"
     ORDER = "order"
     STATE = "state"
+    RESTORABLE = "restorable"
     SPAN = "span"
     SPANS = "spans"
     EVENTS = "events"
@@ -42,7 +47,7 @@ _CLAIM = {
 NARROWED: dict[str, dict[str, Ref]] = {
     "AloneArgs": {"victim_id": Ref.VICTIM},
     "PairArgs": {"victim_id": Ref.VICTIM, "ordered_ids": Ref.ORDER},
-    "RestoreArgs": {"victim_id": Ref.VICTIM, "ordered_ids": Ref.ORDER, "handle": Ref.STATE},
+    "RestoreArgs": {"victim_id": Ref.VICTIM, "ordered_ids": Ref.ORDER, "handle": Ref.RESTORABLE},
     "MechanismClaim": {**_CLAIM, "handle": Ref.STATE},
     "WitnessClaim": dict(_CLAIM),
     "ReadArgs": {"span_id": Ref.SPAN},
@@ -54,21 +59,53 @@ NARROWED: dict[str, dict[str, Ref]] = {
 }
 """Every field of the general schema that names a handle, by definition and property."""
 
+RECIPE_ARGS = {
+    ProbeRecipe.ALONE: "AloneArgs",
+    ProbeRecipe.PAIR: "PairArgs",
+    ProbeRecipe.RESTORE: "RestoreArgs",
+}
+EXPLANATIONS = {
+    "ProbeDecision": "prediction",
+    "SubmitDecision": "short_reason",
+    "StopDecision": "short_reason",
+}
+"""The text an explained decision must carry: a probe's prediction, a claim's or stop's reason."""
+
 
 def job_schema(
-    handles: HandleTable, victim: int, tools: Collection[Tool] | None = None
+    handles: HandleTable,
+    victim: int,
+    tools: Collection[Tool] | None = None,
+    *,
+    recipes: Collection[ProbeRecipe] | None = None,
+    polluter: int | None = None,
+    restorable: Collection[str] | None = None,
+    explained: bool = False,
 ) -> dict[str, Any]:
     """The decision schema for one job, admitting only the handles issued to it.
 
-    ``tools`` are the actions the job can run; stop is always offered. By default every
-    action is.
+    ``tools`` are the actions the job can run and ``recipes`` the probe recipes; stop is
+    always offered, and by default every action and recipe is. With ``polluter``, every
+    order is exactly that test and every claim names it. ``restorable`` are the issued state
+    handles a restore may still name; by default, all of them. ``explained`` makes a probe's
+    prediction and a submission's or stop's reason required and non-empty, written after the
+    action it explains.
     """
     tests = handles.issued_tests()
     if victim not in tests:
         raise ValueError(f"test {victim} was not issued for this job")
+    predecessors = [test for test in tests if test != victim]
+    if polluter is not None:
+        if polluter not in predecessors:
+            raise ValueError(f"test {polluter} was not issued as an earlier test for this job")
+        predecessors = [polluter]
+    states = list(handles.issued_states())
+    if restorable is not None and not set(restorable) <= set(states):
+        raise ValueError("a restorable handle was not issued for this job")
     choices: dict[Ref, list[Any]] = {
-        Ref.PREDECESSOR: [test for test in tests if test != victim],
-        Ref.STATE: list(handles.issued_states()),
+        Ref.PREDECESSOR: predecessors,
+        Ref.STATE: states,
+        Ref.RESTORABLE: states if restorable is None else [s for s in states if s in restorable],
         Ref.SPAN: list(handles.issued_spans()),
         Ref.EVENTS: list(handles.issued_events()),
     }
@@ -78,6 +115,8 @@ def job_schema(
     definitions: dict[str, Any] = schema["$defs"]
     offered = set(Tool if tools is None else tools) | {Tool.STOP}
     impossible = {_decision(tool) for tool in Tool if tool not in offered}
+    if recipes is not None:
+        impossible |= {name for recipe, name in RECIPE_ARGS.items() if recipe not in recipes}
     for name, fields in NARROWED.items():
         if name in impossible:
             continue
@@ -93,8 +132,28 @@ def job_schema(
             else:
                 properties[field] = narrowed
     _drop(schema, impossible)
+    if explained:
+        _explain(definitions)
     _prune(schema)
     return schema
+
+
+def _explain(definitions: dict[str, Any]) -> None:
+    """Require each offered decision's explanation, written after its action and arguments."""
+    for name, field in EXPLANATIONS.items():
+        if name not in definitions:
+            continue
+        decision = definitions[name]
+        properties: dict[str, Any] = decision["properties"]
+        text = {key: value for key, value in properties[field].items() if key != "default"}
+        first = ("action", "args", field)
+        decision["properties"] = {
+            "action": properties["action"],
+            "args": properties["args"],
+            field: {**text, "minLength": 1},
+            **{key: value for key, value in properties.items() if key not in first},
+        }
+        decision["required"] = [*decision.get("required", ()), field]
 
 
 def _decision(tool: Tool) -> str:
