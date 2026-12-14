@@ -1,0 +1,38 @@
+{
+  "run_id": "r1e24603912ca0a14",
+  "resumed": false,
+  "policy_hash": "6c5751b8096347003511debdbb23a927644db31c68f61bdc2b088cf3bd2c7368",
+  "model_id": "qwen2.5-coder-1.5b-instruct-q4_k_m@3f891d6dd06b",
+  "end": "closed",
+  "references_held": true,
+  "submission": null,
+  "decided_by": null,
+  "stop": "no_progress",
+  "verdict": "inconclusive",
+  "steps": [
+    "1. policy: {\"action\":\"probe\",\"args\":{\"recipe\":\"alone\",\"victim_id\":13}} predicting \"the victim passes alone\" -> {\"actual_order\":[13],\"duration_ms\":1476,\"event\":\"E1\",\"outcome\":\"pass\",\"unexpected_nodes\":0}",
+    "2. policy: {\"action\":\"probe\",\"args\":{\"ordered_ids\":[0,1,2,3,4,5,6,7,8,9,10,11,12],\"recipe\":\"pair\",\"victim_id\":13}} predicting \"the victim fails after the captured order, as in the incident\" -> {\"actual_order\":[0,1,2,3,4,5,6,7,8,9,10,11,12,13],\"duration_ms\":1151,\"event\":\"E2\",\"exception_type\":\"builtins.AssertionError\",\"failure_phase\":\"call\",\"outcome\":\"target_fail\",\"unexpected_nodes\":0}",
+    "3. model: {\"action\":\"probe\",\"args\":{\"recipe\":\"alone\",\"victim_id\":13}} -> not run again, the same as step 1: {\"actual_order\":[13],\"duration_ms\":1476,\"event\":\"E1\",\"outcome\":\"pass\",\"unexpected_nodes\":0}",
+    "4. model: {\"action\":\"probe\",\"args\":{\"ordered_ids\":[0,1,2,3,4,5,6,7,8,9,10,11,12],\"recipe\":\"pair\",\"victim_id\":13}} -> not run again, the same as step 2: {\"actual_order\":[0,1,2,3,4,5,6,7,8,9,10,11,12,13],\"duration_ms\":1151,\"event\":\"E2\",\"exception_type\":\"builtins.AssertionError\",\"failure_phase\":\"call\",\"outcome\":\"target_fail\",\"unexpected_nodes\":0}"
+  ],
+  "decisions_paid": 2,
+  "decisions_reused": 0,
+  "probes_paid": 2,
+  "probes_reused": 0,
+  "spent": {
+    "decisions": 2,
+    "executions": 2,
+    "tool_calls": 2,
+    "input_tokens": 1382,
+    "output_tokens": 121,
+    "api_microusd": 0
+  },
+  "limits": {
+    "decisions": 12,
+    "executions": 24,
+    "tool_calls": 48,
+    "input_tokens": 32000,
+    "output_tokens": 3000,
+    "api_microusd": 150000
+  }
+}

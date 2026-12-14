@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "incident": {
+    "schema_version": 1,
+    "repository": "https://github.com/naorlivne/parse_it",
+    "revision": "886d7de0e74e67edc136411a5220e35c1149e743",
+    "image_digest": null,
+    "runner": {
+      "python_version": "3.8",
+      "pytest_version": "6.2.5",
+      "disabled_plugins": [],
+      "hash_seed": "0",
+      "environment": {
+        "TEST_FILES_LOCATION": "test/test_files"
+      }
+    },
+    "order": [
+      "test/test_prase_it.py::BaseTests::test_parser_init_envvar_divider_none",
+      "test/test_prase_it.py::BaseTests::test_envvar_defined_false_upper_case",
+      "test/test_prase_it.py::BaseTests::test_parser_read_configuration_single_file",
+      "test/test_prase_it.py::BaseTests::test_parser_read_multiple_configuration_variables_works_multiple_list",
+      "test/test_prase_it.py::BaseTests::test_type_estimate_string_complex",
+      "test/test_prase_it.py::BaseTests::test_parser_read_all_configuration_variables_empty_required_given",
+      "test/test_prase_it.py::BaseTests::test_parser_read_all_configuration_variables_raise_required_error",
+      "test/test_prase_it.py::BaseTests::test_parser_read_all_configuration_variables_check_order",
+      "test/test_prase_it.py::BaseTests::test_parser_read_configuration_variable_check_allowed_in_types_list",
+      "test/test_prase_it.py::BaseTests::test_file_reader_read_file",
+      "test/test_prase_it.py::BaseTests::test_parser_read_configuration_variable_check_allowed_types_None",
+      "test/test_prase_it.py::BaseTests::test_parser_read_configuration_recurse_false",
+      "test/test_prase_it.py::BaseTests::test_file_reader_strip_trailing_slash",
+      "test/test_prase_it.py::BaseTests::test_envvar_defined_false"
+    ],
+    "victim": "test/test_prase_it.py::BaseTests::test_envvar_defined_false",
+    "signature": {
+      "phase": "call",
+      "exception_type": "builtins.AssertionError",
+      "location": "test/test_prase_it.py:766",
+      "message_fingerprint": null
+    },
+    "provenance": "reconstructed"
+  },
+  "polluter": "test/test_prase_it.py::BaseTests::test_envvar_defined_false_upper_case",
+  "handle": {
+    "kind": "env",
+    "name": "TEST_ENV"
+  },
+  "project_tree": "1197c93e6f7e2842a2db89000e6f412caaafe9853b1a0ea07c3098d6ea122dec",
+  "image": "sha256:445bd67e45df768ad8ddf828ed3d6707b8e608b4f15ccf75d147616aeb0768eb"
+}

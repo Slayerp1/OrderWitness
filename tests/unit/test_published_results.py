@@ -5,11 +5,13 @@ import shutil
 import subprocess
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from orderwitness.bundle.manifest import load_bundle
 from orderwitness.bundle.replay import ReplayReport, ReplayStatus
+from orderwitness.controller.job import JobReport
 from orderwitness.curation.ipflakies import ScreeningSample
 from orderwitness.curation.screening import ScreeningStatus, read_records, summary
 from orderwitness.models import Verdict
@@ -268,3 +270,72 @@ def test_published_reproduction_runs_cover_published_bundles_and_name_no_one() -
                 "https://github.com/professor3333/OrderWitness/actions/runs/"
             )
             assert len(hosted["commit"]) == 40
+
+
+JOB_LOOP = REPO / "results" / "job-loop"
+
+
+def _jobs() -> list[dict[str, Any]]:
+    jobs: list[dict[str, Any]] = json.loads((JOB_LOOP / "jobs.json").read_text())["jobs"]
+    return jobs
+
+
+def _job_report(arm: str, incident: str) -> JobReport:
+    return JobReport.model_validate_json((JOB_LOOP / arm / f"{incident}.json").read_text())
+
+
+def test_the_job_loop_results_are_published_as_measured() -> None:
+    recipes = {
+        (source["repository"].rstrip("/"), source["revision"]): source["tree"]["sha256"]
+        for source in (json.loads(p.read_text()) for p in (REPO / "recipes").glob("*/source.json"))
+    }
+    tally: Counter[tuple[str, str]] = Counter()
+    decisions: Counter[str] = Counter()
+    for job in _jobs():
+        report = _job_report(job["arm"], job["incident"])
+        manifest = IncidentManifest.model_validate_json(
+            (REPO / "benchmark" / "public" / f"{job['incident']}.json").read_text()
+        )
+        assert (report.run_id, report.policy_hash, report.model_id) == (
+            job["run_id"],
+            job["policy_hash"],
+            job["model"],
+        )
+        assert job["source_tree"] == recipes[(manifest.repository.rstrip("/"), manifest.revision)]
+        assert (job["exit"] == 0) is (report.submission is not None)
+        if report.submission is not None:
+            assert report.submission.victim == manifest.victim
+        level = "closed" if report.submission is None else report.submission.claim_level.value
+        tally[job["arm"], level] += 1
+        decisions[job["arm"]] += report.spent.decisions
+    for arm in ("fixed", "model"):
+        assert (tally[arm, "mechanism"], tally[arm, "order_witness"], tally[arm, "closed"]) == (
+            2,
+            2,
+            9,
+        )
+    assert decisions == {"fixed": 0, "model": 25}
+
+
+@pytest.mark.parametrize(
+    "candidate_path",
+    sorted((JOB_LOOP / "signed").glob("*.candidate.json")),
+    ids=lambda p: p.name.split(".")[0],
+)
+def test_the_job_loop_mechanism_claims_were_verified_and_signed(candidate_path: Path) -> None:
+    public = load_public_key((SIGNED / "verifier.pub").read_bytes())
+    candidate = Candidate.model_validate_json(candidate_path.read_bytes())
+    verdict_path = candidate_path.with_name(
+        candidate_path.name.replace(".candidate.json", ".verdict.json")
+    )
+    statement = check_verdict(verdict_path.read_text(), public, candidate=candidate).statement
+    assert statement.verdict is Verdict.MECHANISM_SUPPORTED
+    incident = candidate_path.name.removesuffix(".candidate.json")
+    report = _job_report("fixed", incident)
+    job = next(j for j in _jobs() if (j["arm"], j["incident"]) == ("fixed", incident))
+    assert report.submission is not None
+    assert (report.submission.polluter, report.submission.handle) == (
+        candidate.polluter,
+        candidate.handle,
+    )
+    assert (candidate.image, candidate.project_tree) == (job["image"], job["source_tree"])

@@ -1,0 +1,36 @@
+{
+  "run_id": "r2e2a7f4d736d47c1",
+  "resumed": false,
+  "policy_hash": "808fd8bb7963a357af4aa77650d977a2a2d737b014d4a133861147cfe6601169",
+  "model_id": null,
+  "end": "closed",
+  "references_held": true,
+  "submission": null,
+  "decided_by": null,
+  "stop": "inseparable",
+  "verdict": "inconclusive",
+  "steps": [
+    "1. policy: {\"action\":\"probe\",\"args\":{\"recipe\":\"alone\",\"victim_id\":13}} predicting \"the victim passes alone\" -> {\"actual_order\":[13],\"duration_ms\":675,\"event\":\"E1\",\"outcome\":\"pass\",\"unexpected_nodes\":0}",
+    "2. policy: {\"action\":\"probe\",\"args\":{\"ordered_ids\":[0,1,2,3,4,5,6,7,8,9,10,11,12],\"recipe\":\"pair\",\"victim_id\":13}} predicting \"the victim fails after the captured order, as in the incident\" -> {\"actual_order\":[0,1,2,3,4,5,6,7,8,9,10,11,12,13],\"duration_ms\":576,\"event\":\"E2\",\"exception_type\":\"builtins.AssertionError\",\"failure_phase\":\"call\",\"outcome\":\"target_fail\",\"unexpected_nodes\":0}"
+  ],
+  "decisions_paid": 0,
+  "decisions_reused": 0,
+  "probes_paid": 2,
+  "probes_reused": 0,
+  "spent": {
+    "decisions": 0,
+    "executions": 2,
+    "tool_calls": 2,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "api_microusd": 0
+  },
+  "limits": {
+    "decisions": 12,
+    "executions": 24,
+    "tool_calls": 48,
+    "input_tokens": 32000,
+    "output_tokens": 3000,
+    "api_microusd": 150000
+  }
+}

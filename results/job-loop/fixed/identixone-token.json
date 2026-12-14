@@ -1,0 +1,47 @@
+{
+  "run_id": "rcb2db18945061ea3",
+  "resumed": false,
+  "policy_hash": "808fd8bb7963a357af4aa77650d977a2a2d737b014d4a133861147cfe6601169",
+  "model_id": null,
+  "end": "submitted",
+  "references_held": true,
+  "submission": {
+    "schema_version": 1,
+    "run_id": "rcb2db18945061ea3",
+    "claim_level": "order_witness",
+    "polluter": "tests/api/test_api_client.py::TestAPIClient::test_token_get_from_environ",
+    "victim": "tests/api/test_api_client.py::TestAPIClient::test_no_token_raises_exception",
+    "handle": null,
+    "witness": "rcb2db18945061ea3/probe/2/3b3b696a3bdc799b",
+    "rescue": null
+  },
+  "decided_by": "policy",
+  "stop": "inseparable",
+  "verdict": null,
+  "steps": [
+    "1. policy: {\"action\":\"probe\",\"args\":{\"recipe\":\"alone\",\"victim_id\":13}} predicting \"the victim passes alone\" -> {\"actual_order\":[13],\"duration_ms\":705,\"event\":\"E1\",\"outcome\":\"pass\",\"unexpected_nodes\":0}",
+    "2. policy: {\"action\":\"probe\",\"args\":{\"ordered_ids\":[0,1,2,3,4,5,6,7,8,9,10,11,12],\"recipe\":\"pair\",\"victim_id\":13}} predicting \"the victim fails after the captured order, as in the incident\" -> {\"actual_order\":[0,1,2,3,4,5,6,7,8,9,10,11,12,13],\"duration_ms\":1241,\"event\":\"E2\",\"exception_type\":\"builtins.AssertionError\",\"failure_phase\":\"call\",\"outcome\":\"target_fail\",\"unexpected_nodes\":0}",
+    "3. policy: {\"action\":\"probe\",\"args\":{\"ordered_ids\":[8],\"recipe\":\"pair\",\"victim_id\":13}} predicting \"the victim fails after test 8 alone\" -> {\"actual_order\":[8,13],\"duration_ms\":976,\"event\":\"E3\",\"exception_type\":\"builtins.AssertionError\",\"failure_phase\":\"call\",\"outcome\":\"target_fail\",\"unexpected_nodes\":0}",
+    "4. policy: {\"action\":\"submit\",\"args\":{\"claim_level\":\"order_witness\",\"evidence_ids\":[\"E3\"],\"polluter\":8,\"span_ids\":[],\"victim\":13}} -> accepted"
+  ],
+  "decisions_paid": 0,
+  "decisions_reused": 0,
+  "probes_paid": 3,
+  "probes_reused": 0,
+  "spent": {
+    "decisions": 0,
+    "executions": 3,
+    "tool_calls": 3,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "api_microusd": 0
+  },
+  "limits": {
+    "decisions": 12,
+    "executions": 24,
+    "tool_calls": 48,
+    "input_tokens": 32000,
+    "output_tokens": 3000,
+    "api_microusd": 150000
+  }
+}
