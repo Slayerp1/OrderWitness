@@ -26,4 +26,11 @@ honestly.
 
 ## Supported versions
 
-The project is in early development. Only the latest commit on `main` receives fixes.
+The project is in early development, and every 0.x release is a pre-release. Fixes land on `main` and ship in the
+next release; only the latest release and `main` are supported. A fix is never back-ported to an older release.
+
+| Version | Supported |
+|:--|:--:|
+| latest 0.x release | yes |
+| `main` | yes |
+| older releases | no |

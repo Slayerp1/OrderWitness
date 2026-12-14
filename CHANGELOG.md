@@ -18,6 +18,10 @@ projects.
 - `ATTRIBUTION.md`: the iPFlakies dataset notice, every replayed project at its revision with its license, and the
   model's source and license. A unit test keeps it in step with the recipes and the model pin.
 
+### Changed
+
+- The security policy names the supported versions: the latest release and `main`.
+
 ## [0.1.0] - 2026-12-14
 
 The first release: everything from the first commit to the searching job loop (pull requests #1–#66).
