@@ -86,6 +86,14 @@ def test_a_version_the_changelog_does_not_describe_is_refused() -> None:
         notes("## [0.3.0] - 2027-02-03\n\n## [0.2.0]\n\n- x\n", "0.3.0")
 
 
+def test_the_changelog_describes_the_package_version_and_links_its_tag() -> None:
+    changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
+    body = notes(changelog, __version__)
+    assert "co-authored-by" not in body.lower()
+    link = f"[{__version__}]: https://github.com/professor3333/OrderWitness/releases/tag/v{__version__}"
+    assert link in changelog.splitlines()
+
+
 def test_the_manifest_names_the_commit_the_prompts_and_the_verifier_key() -> None:
     record = manifest("0.1.0", "v0.1.0", COMMIT, PUBLIC_KEY)
     assert record["commit"] == COMMIT

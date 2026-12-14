@@ -1,6 +1,6 @@
 [project]
 name = "orderwitness"
-version = "0.0.1"
+version = "0.1.0"
 description = "Finds the earlier test that breaks an order-dependent pytest failure, with evidence replayed in isolated containers."
 readme = "README.md"
 license = "Apache-2.0"

@@ -10,6 +10,8 @@ projects.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-14
+
 The first release: everything from the first commit to the searching job loop (pull requests #1–#66).
 
 ### Added
@@ -92,6 +94,8 @@ The first release: everything from the first commit to the searching job loop (p
   - The searching fixed policy made thirteen claims. Three are mechanisms, all signed.
   - The 1.5B model lost one of those mechanisms ([#66]).
 
+[Unreleased]: https://github.com/professor3333/OrderWitness/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/professor3333/OrderWitness/releases/tag/v0.1.0
 [#1]: https://github.com/professor3333/OrderWitness/pull/1
 [#2]: https://github.com/professor3333/OrderWitness/pull/2
 [#3]: https://github.com/professor3333/OrderWitness/pull/3
