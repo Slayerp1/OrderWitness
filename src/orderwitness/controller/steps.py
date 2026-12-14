@@ -11,6 +11,7 @@ from enum import StrEnum
 
 from orderwitness.ledger.records import canonical_json
 from orderwitness.tools.actions import Decision, Tool
+from orderwitness.tools.observe import Observed
 from orderwitness.tools.registry import ToolResult
 
 
@@ -30,6 +31,8 @@ class Step:
     result: ToolResult
     repeat_of: int | None = None
     """The earlier step whose observation this one shows again, without running anything."""
+    observed: Observed | None = None
+    """What the probe this step ran (or repeated) recorded, failed probes included."""
 
     @property
     def replayed(self) -> bool:

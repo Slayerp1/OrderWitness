@@ -49,6 +49,8 @@ class Broker:
         self.target = target
         self.observed: dict[str, Observed] = {}
         """Every probe this broker answered, by its receipt's handle, failed ones included."""
+        self.last: Observed | None = None
+        """The probe answered last."""
 
     def register(self, registry: Registry) -> None:
         registry.register(Tool.PROBE, self.probe)
@@ -78,7 +80,7 @@ class Broker:
             raise RuntimeError("the metered runner answered without a dispatch key")
         event = handles.event(self.runner.last_key)
         observed = observe(receipt, event=event, target=self.target, handles=handles)
-        self.observed[event] = observed
+        self.observed[event] = self.last = observed
         if receipt.timed_out:
             raise ToolFailureError("TIMEOUT", f"the replay hit its time limit (receipt {event})")
         if observed.invalid_reason in DRIFTED:
