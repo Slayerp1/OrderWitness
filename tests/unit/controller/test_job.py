@@ -11,9 +11,11 @@ from orderwitness.context.rank import RankedTest
 from orderwitness.controller.job import JobEnd, JobReport, JobStores, investigate
 from orderwitness.controller.steps import Actor
 from orderwitness.ledger.budget import DEFAULT_BUDGET, Budget
+from orderwitness.ledger.errors import LedgerError, UnknownRunError
 from orderwitness.ledger.records import AttemptKind, AttemptState, RunPhase
 from orderwitness.ledger.store import Ledger
 from orderwitness.models.enums import Verdict
+from orderwitness.providers.recorded import RecordedOnly
 from orderwitness.providers.scripted import ScriptedProvider
 from orderwitness.tools.actions import ClaimLevel, StopReason
 from tests.unit.controller.world import (
@@ -343,3 +345,69 @@ def test_a_closed_run_replays_with_no_lease_and_reports_its_recorded_verdict(
     assert (again.verdict, again.steps, again.spent) == (first.verdict, first.steps, first.spent)
     assert not idle.calls
     assert ledger.run(first.run_id).fence == fence
+
+
+def test_a_finished_model_job_replays_from_its_ledger_with_no_model_and_no_runner(
+    ledger: Ledger, tmp_path: Path
+) -> None:
+    script = [
+        probe("restore", [2], "H2"),
+        probe("restore", [2], "H1"),
+        submit("mechanism", ["E3", "E5"], "H1"),
+    ]
+    reading = ranking((STATE, DECOY))
+    model = ScriptedProvider(script, model_id="pinned-model")
+    first = run(ledger, tmp_path, World(writes=(STATE, DECOY)), provider=model, reading=reading)
+    idle = World(stop_at=0)
+    again = investigate(
+        ledger,
+        JobStores.beside(tmp_path / "ledger.db"),
+        idle,
+        incident(),
+        Path("unused"),
+        source_tree=TREE,
+        image=IMAGE,
+        ranking=reading,
+        provider=RecordedOnly("pinned-model"),
+        replay=True,
+    )
+    assert (again.steps, again.submission, again.spent) == (
+        first.steps,
+        first.submission,
+        first.spent,
+    )
+    assert (again.decisions_paid, again.probes_paid) == (0, 0)
+    assert not idle.calls
+
+
+def test_a_replay_refuses_a_job_the_ledger_never_ran(ledger: Ledger, tmp_path: Path) -> None:
+    with pytest.raises(UnknownRunError):
+        investigate(
+            ledger,
+            JobStores.beside(tmp_path / "ledger.db"),
+            World(),
+            incident(),
+            Path("unused"),
+            source_tree=TREE,
+            image=IMAGE,
+            ranking=ranking(),
+            replay=True,
+        )
+    assert not ledger.runs()
+
+
+def test_a_replay_stops_where_an_unfinished_record_ends(ledger: Ledger, tmp_path: Path) -> None:
+    with pytest.raises(WorkerStoppedError):
+        run(ledger, tmp_path, World(stop_at=2))
+    with pytest.raises(LedgerError):
+        investigate(
+            ledger,
+            JobStores.beside(tmp_path / "ledger.db"),
+            World(),
+            incident(),
+            Path("unused"),
+            source_tree=TREE,
+            image=IMAGE,
+            ranking=ranking(),
+            replay=True,
+        )

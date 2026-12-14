@@ -18,6 +18,8 @@ A job is admitted (or found again) in the ledger, then:
 Every step is derived from the incident, the static reading and the receipts committed in
 the ledger, so running a job again replays everything it paid for, at no cost, and goes on
 from where it stopped. A finished run replays with no lease at all: nothing can be spent.
+A replay asked for as such never takes a lease either, so it needs neither a runner that
+works nor a model, and it stops where the record ends.
 """
 
 from __future__ import annotations
@@ -47,7 +49,9 @@ from orderwitness.ledger.durable import DurableStore
 from orderwitness.ledger.errors import (
     BudgetExceededError,
     DeadlineExceededError,
+    LedgerError,
     LedgerIntegrityError,
+    UnknownRunError,
 )
 from orderwitness.ledger.metered import TENANT, InterveningRunner, MeteredRunner, ReceiptStore
 from orderwitness.ledger.reads import MeteredReads
@@ -85,6 +89,12 @@ TOOLS = frozenset({Tool.PROBE, Tool.EVIDENCE, Tool.SUBMIT})
 MAX_STATES = 8
 POLICY_VERSION = 1
 LIVE = frozenset({RunPhase.QUEUED, RunPhase.PREPARING, RunPhase.EXPLORING, RunPhase.INCONCLUSIVE})
+
+
+class JobUnfinishedError(LedgerError):
+    """A replay reached the end of the record of a job that has not finished."""
+
+    code = "UNFINISHED"
 
 
 class JobEnd(StrEnum):
@@ -223,12 +233,14 @@ def investigate(
     ranking: Sequence[RankedTest],
     provider: Provider | None = None,
     budget: Budget = DEFAULT_BUDGET,
+    replay: bool = False,
 ) -> JobReport:
     """Run the job for this incident, tree, image and policy, or resume or replay it.
 
     Without a provider, only the fixed policy decides. A job is the incident on this source
     tree and image under this policy, which names the model: a different model is a
-    different job, as the blueprint requires.
+    different job, as the blueprint requires. With ``replay``, the job must already be in
+    the ledger, and is shown from its record without spending anything.
     """
     system, task = load(SYSTEM), load(TASK)
     model_id = None if provider is None else provider.model_id
@@ -238,24 +250,31 @@ def investigate(
             {"incident": manifest.model_dump(mode="json"), "tree": source_tree, "image": image}
         )
     )
-    run = ledger.admit(
-        Admission(
-            tenant=TENANT,
-            job_key=semantic_job_key(
-                repository=manifest.repository,
-                sha=manifest.revision,
-                incident_digest=task_hash,
-                policy=policy_hash,
-            ),
-            task_hash=task_hash,
-            source_sha=source_tree,
-            image=image,
-            policy_hash=policy_hash,
-            budget=budget,
-        )
+    job_key = semantic_job_key(
+        repository=manifest.repository,
+        sha=manifest.revision,
+        incident_digest=task_hash,
+        policy=policy_hash,
     )
-    binding = Binding(source_sha=source_tree, image=image, policy_hash=policy_hash)
-    lease = _take(ledger, run, stores, binding)
+    if replay:
+        run = next((r for r in ledger.runs() if r.job_key == job_key), None)
+        if run is None:
+            raise UnknownRunError("this ledger holds no such job to replay")
+        lease = None
+    else:
+        run = ledger.admit(
+            Admission(
+                tenant=TENANT,
+                job_key=job_key,
+                task_hash=task_hash,
+                source_sha=source_tree,
+                image=image,
+                policy_hash=policy_hash,
+                budget=budget,
+            )
+        )
+        binding = Binding(source_sha=source_tree, image=image, policy_hash=policy_hash)
+        lease = _take(ledger, run, stores, binding)
     job = Investigation(
         ledger,
         stores,
@@ -512,7 +531,15 @@ class Investigation:
             limits=state.limits,
         )
 
+    def _replayed(self) -> None:
+        """Refuse to report a replay of a job whose record ends before its end."""
+        if self.lease is None and self.ledger.run(self.run_id).phase in LIVE:
+            raise JobUnfinishedError(
+                f"run {self.run_id} has not finished; run it without replaying to go on"
+            )
+
     def _frozen(self, accepted: Submission) -> None:
+        self._replayed()
         stored = self.stores.submissions.get(self.run_id)
         if stored is not None and stored[1] != accepted:
             raise LedgerIntegrityError(f"run {self.run_id} froze a different claim before")
@@ -533,6 +560,7 @@ class Investigation:
         verdict = (
             Verdict.UNSUPPORTED if self.stop is StopReason.UNSUPPORTED else Verdict.INCONCLUSIVE
         )
+        self._replayed()
         if self.lease is None:
             recorded = self.ledger.run(self.run_id).verdict
             if recorded is None:
