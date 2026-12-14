@@ -5,7 +5,7 @@ which tests a job has, which one is its victim, or which receipts exist. A job's
 replaces every reference with the handles actually issued: the victim is a constant, an
 order lists only the other tests and is never longer than their number, and state handles,
 spans and receipts are the ones issued so far. A variant that needs a handle the job does
-not have is left out, and so is an action left with no variant.
+not have is left out, and so is an action left with no variant, or one the job cannot run.
 
 Narrowing only removes choices: whatever a job's schema admits, the general schema admits.
 The registry still checks every reply against the handle table, and the rules no schema can
@@ -15,10 +15,11 @@ state (no test twice in an order) stay validators.
 from __future__ import annotations
 
 import copy
+from collections.abc import Collection
 from enum import Enum
 from typing import Any
 
-from orderwitness.tools.actions import decision_schema
+from orderwitness.tools.actions import Tool, decision_schema
 from orderwitness.tools.handles import HandleTable
 
 
@@ -54,8 +55,14 @@ NARROWED: dict[str, dict[str, Ref]] = {
 """Every field of the general schema that names a handle, by definition and property."""
 
 
-def job_schema(handles: HandleTable, victim: int) -> dict[str, Any]:
-    """The decision schema for one job, admitting only the handles issued to it."""
+def job_schema(
+    handles: HandleTable, victim: int, tools: Collection[Tool] | None = None
+) -> dict[str, Any]:
+    """The decision schema for one job, admitting only the handles issued to it.
+
+    ``tools`` are the actions the job can run; stop is always offered. By default every
+    action is.
+    """
     tests = handles.issued_tests()
     if victim not in tests:
         raise ValueError(f"test {victim} was not issued for this job")
@@ -69,8 +76,11 @@ def job_schema(handles: HandleTable, victim: int) -> dict[str, Any]:
     choices[Ref.SPANS] = choices[Ref.SPAN]
     schema = copy.deepcopy(decision_schema())
     definitions: dict[str, Any] = schema["$defs"]
-    impossible = set()
+    offered = set(Tool if tools is None else tools) | {Tool.STOP}
+    impossible = {_decision(tool) for tool in Tool if tool not in offered}
     for name, fields in NARROWED.items():
+        if name in impossible:
+            continue
         properties = definitions[name]["properties"]
         required = set(definitions[name].get("required", ()))
         for field, ref in fields.items():
@@ -83,7 +93,12 @@ def job_schema(handles: HandleTable, victim: int) -> dict[str, Any]:
             else:
                 properties[field] = narrowed
     _drop(schema, impossible)
+    _prune(schema)
     return schema
+
+
+def _decision(tool: Tool) -> str:
+    return f"{tool.value.capitalize()}Decision"
 
 
 def _narrow(
@@ -148,3 +163,22 @@ def _drop(schema: dict[str, Any], impossible: set[str]) -> None:
         if "" in emptied:
             raise ValueError("no decision is possible for this job")
         impossible = emptied
+
+
+def _prune(schema: dict[str, Any]) -> None:
+    """Remove the definitions nothing reachable from the root refers to any more."""
+    definitions: dict[str, Any] = schema["$defs"]
+    reached: set[str] = set()
+    pending = [{key: value for key, value in schema.items() if key != "$defs"}]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, dict):
+            target = _target(node)
+            if target is not None and target not in reached:
+                reached.add(target)
+                pending.append(definitions[target])
+            pending.extend(node.values())
+        elif isinstance(node, list):
+            pending.extend(node)
+    for name in set(definitions) - reached:
+        del definitions[name]

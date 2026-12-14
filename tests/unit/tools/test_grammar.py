@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from orderwitness.models.handle import StateHandle
-from orderwitness.tools.actions import decision_schema
+from orderwitness.tools.actions import Tool, decision_schema
 from orderwitness.tools.grammar import NARROWED, job_schema
 from orderwitness.tools.handles import HandleTable, Span
 from orderwitness.tools.registry import Registry, ToolResult
@@ -91,6 +91,38 @@ def test_a_job_with_only_its_victim_can_run_it_alone_and_nothing_else() -> None:
     schema = job_schema(job(tests=1, states=1, events=1), 0)
     assert recipes(schema) == {"alone"}
     assert actions(schema) == {"locate", "read", "probe", "evidence", "stop"}
+
+
+def test_a_job_is_offered_only_the_actions_it_can_run() -> None:
+    schema = job_schema(job(), VICTIM, {Tool.PROBE, Tool.EVIDENCE, Tool.SUBMIT})
+    assert actions(schema) == {"probe", "evidence", "submit", "stop"}
+    assert {"LocateDecision", "LocateArgs", "LocateKind", "ReadArgs"}.isdisjoint(schema["$defs"])
+
+
+def test_stop_is_always_offered() -> None:
+    assert actions(job_schema(job(), VICTIM, ())) == {"stop"}
+
+
+def references(node: Any) -> set[str]:
+    if isinstance(node, dict):
+        found = {node["$ref"].rsplit("/", 1)[-1]} if "$ref" in node else set()
+        return found.union(*(references(value) for value in node.values()))
+    if isinstance(node, list):
+        return set().union(*(references(value) for value in node))
+    return set()
+
+
+@pytest.mark.parametrize(
+    "schema",
+    [
+        job_schema(job(), VICTIM),
+        job_schema(job(states=0, spans=0, events=0), VICTIM),
+        job_schema(job(), VICTIM, {Tool.PROBE}),
+    ],
+    ids=["full", "bare", "probe-only"],
+)
+def test_no_definition_is_left_that_nothing_refers_to(schema: dict[str, Any]) -> None:
+    assert set(schema["$defs"]) == references(schema)
 
 
 def test_a_victim_the_job_never_issued_is_refused() -> None:
