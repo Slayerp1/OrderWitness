@@ -100,8 +100,9 @@ OUTPUT_TOKENS = 512
 TOOLS = frozenset({Tool.PROBE, Tool.EVIDENCE, Tool.SUBMIT})
 """The actions a job offers. Locate and read wait for a code index."""
 MAX_STATES = 8
-POLICY_VERSION = 2
-"""1: one clear suspect, then the model. 2: ranked narrowing, then restores on the pair."""
+POLICY_VERSION = 3
+"""1: one clear suspect, then the model. 2: ranked narrowing, then restores on the pair.
+3: names with PASS or PWD count as credentials, so a job no longer issues them as handles (#69)."""
 LIVE = frozenset({RunPhase.QUEUED, RunPhase.PREPARING, RunPhase.EXPLORING, RunPhase.INCONCLUSIVE})
 
 

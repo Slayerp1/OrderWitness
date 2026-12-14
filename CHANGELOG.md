@@ -10,6 +10,11 @@ projects.
 
 ## [Unreleased]
 
+### Fixed
+
+- The credential-name policy also denies names containing `PASS` or `PWD`, such as `DB_PASS`, `PASSPHRASE`,
+  `DB_PWD` and `PWD` itself, so a job no longer issues them as state handles ([#69]). The job policy version is 3.
+
 ## [0.1.0] - 2026-12-14
 
 The first release: everything from the first commit to the searching job loop (pull requests #1–#66).
@@ -162,3 +167,4 @@ The first release: everything from the first commit to the searching job loop (p
 [#64]: https://github.com/professor3333/OrderWitness/pull/64
 [#65]: https://github.com/professor3333/OrderWitness/pull/65
 [#66]: https://github.com/professor3333/OrderWitness/pull/66
+[#69]: https://github.com/professor3333/OrderWitness/issues/69

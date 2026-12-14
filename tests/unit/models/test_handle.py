@@ -23,6 +23,12 @@ def test_parses_environment_handles(name: str) -> None:
         ("env:GITHUB_TOKEN", "credential"),
         ("env:db_password", "credential"),
         ("env:api_key", "credential"),
+        ("env:COTTONTAIL_PASS", "credential"),
+        ("env:DB_PASS", "credential"),
+        ("env:PASSPHRASE", "credential"),
+        ("env:DB_PWD", "credential"),
+        ("env:PWD", "credential"),
+        ("attr:settings:SMTP_PASS", "credential"),
         ("env:OW_SHAM_PLACEBO", "reserved for the sham"),
     ],
 )

@@ -34,8 +34,8 @@ _MAX_ENV_VALUE = 1024
 _CREDENTIAL_HINTS = (
     "TOKEN",
     "SECRET",
-    "PASSWORD",
-    "PASSWD",
+    "PASS",  # also PASSWORD, PASSWD, PASSPHRASE and DB_PASS (#69)
+    "PWD",  # DB_PWD; PWD alone is the shell's working directory, never worth a handle
     "KEY",
     "CREDENTIAL",
     "AUTH",
