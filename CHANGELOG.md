@@ -13,6 +13,8 @@ projects.
 ### Added
 
 - A contributing guide: setting up, making a change, the rules for evidence and results, and what may be committed.
+- A pull request template with the project's checks, and issue forms for bug reports and feature requests. Security
+  reports are sent to private vulnerability reporting instead.
 
 ## [0.1.0] - 2026-12-14
 

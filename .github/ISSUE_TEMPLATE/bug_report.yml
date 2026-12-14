@@ -1,0 +1,46 @@
+name: Bug report
+description: Something OrderWitness does is wrong, or fails where it should not.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do not report security vulnerabilities here. Use private vulnerability reporting, as the
+        security policy explains.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `ow --version`, or the commit you run from.
+      placeholder: ow 0.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: What you ran
+      description: The command and its arguments. Replace private paths and names.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: The output, exit status and any report. Leave out test output from private projects.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system and architecture, container engine and version, Python version.
+      placeholder: macOS 26 arm64, OrbStack (Docker 29.8), Python 3.12
+    validations:
+      required: true
