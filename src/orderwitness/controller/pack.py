@@ -6,8 +6,10 @@ rendered. Everything in it is either the controller's own text or typed, validat
 and state handles, scores and the reasons the static reading gave, and observations that
 hold outcomes, never output, paths or values.
 
-The pack is fitted to a measured token budget. The facts always stay; when the steps do not
-fit, the oldest are left out and the prompt says how many were.
+The pack is fitted to a token budget by a local estimate, so a finished job can be rendered
+again without its model; the metered call still measures the exact count before it reserves
+anything. The facts always stay; when the steps do not fit, the oldest are left out and the
+prompt says how many were.
 """
 
 from __future__ import annotations
@@ -66,12 +68,24 @@ class JobFacts(StrictModel):
 
 
 Counter = Callable[[list[Message]], int]
+BYTES_PER_TOKEN = 3
+"""Code and JSON measured about 3 UTF-8 bytes a token on the pinned model, prose about 4."""
+MESSAGE_TOKENS = 8
+"""Allowance for the chat template's markers around each message."""
+
+
+def estimate_tokens(messages: list[Message]) -> int:
+    """An upper estimate of the tokens ``messages`` take, needing no model."""
+    return sum(
+        -(-len(message.content.encode()) // BYTES_PER_TOKEN) + MESSAGE_TOKENS
+        for message in messages
+    )
 
 
 def pack(
     facts: JobFacts,
     steps: Sequence[Step],
-    count: Counter,
+    count: Counter = estimate_tokens,
     *,
     limit: int = PACK_TOKENS,
     system: Prompt | None = None,

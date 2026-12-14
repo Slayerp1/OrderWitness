@@ -10,6 +10,7 @@ from orderwitness.controller.pack import (
     StateOption,
     Suspect,
     describe,
+    estimate_tokens,
     pack,
 )
 from orderwitness.controller.steps import Actor, Step
@@ -142,6 +143,12 @@ def test_the_oldest_steps_are_left_out_until_the_pack_fits() -> None:
     assert "\n1. model:" not in text
     assert "VICTIM: test 4" in text
     assert "this is decision 41 of at most 12; 40 of 24 replays used" in text
+
+
+def test_the_estimate_needs_no_model_and_rounds_up() -> None:
+    messages = [Message(role=Role.USER, content="abcd"), Message(role=Role.USER, content="é")]
+    assert estimate_tokens(messages) == (2 + 8) + (1 + 8)
+    assert pack(FACTS, [probe_step(1)]) == pack(FACTS, [probe_step(1)], estimate_tokens)
 
 
 def test_facts_that_alone_exceed_the_budget_are_still_returned_whole() -> None:
