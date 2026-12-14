@@ -150,7 +150,7 @@ def search_polluter(
 
     known: dict[tuple[str, ...], bool] = {}
     space = predecessors
-    for threshold, suspects in _suspect_sets(predecessors, ranking or ()):
+    for threshold, suspects in suspect_sets(predecessors, ranking or ()):
         if len(probes) >= budget:
             return report(SearchStatus.BUDGET_EXHAUSTED, space)
         held = replay((*suspects, victim)) is ProbeResult.TARGET_FAIL
@@ -176,10 +176,14 @@ def search_polluter(
     return report(status, narrowing.minimal)
 
 
-def _suspect_sets(
+def suspect_sets(
     predecessors: tuple[str, ...], ranking: Sequence[RankedTest]
 ) -> list[tuple[int, tuple[str, ...]]]:
-    """Distinct suspect sets, strongest tier first, each smaller than the whole prefix."""
+    """Distinct suspect sets, strongest tier first, each smaller than the whole prefix.
+
+    Each set is every predecessor scoring at least its threshold, in captured order: the
+    hypotheses a ranked search tests before it narrows.
+    """
     scores = {ranked.nodeid: ranked.score for ranked in ranking}
     sets: list[tuple[int, tuple[str, ...]]] = []
     for threshold in range(MAX_SCORE, 0, -1):
