@@ -7,6 +7,7 @@
 
 <p>
   <a href="https://github.com/professor3333/OrderWitness/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/professor3333/OrderWitness/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/professor3333/OrderWitness/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/professor3333/OrderWitness?include_prereleases&sort=semver"></a>
   <img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white">
   <img alt="Guests tested: Python 3.6, 3.8 and 3.12" src="https://img.shields.io/badge/guests%20tested-Python%203.6%20%C2%B7%203.8%20%C2%B7%203.12-4B8BBE">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
@@ -391,7 +392,7 @@ trusted projects only.
 | 🚧 | **4 · Reliability and security** | Isolation, offline execution, redaction, signed manifests | container isolation and signed verdicts done |
 | ⬜ | **5 · Controlled evaluation** | Paired comparison against strong deterministic baselines | planned |
 | ⬜ | **6 · Production integration** | GitHub check, webhook intake, backup and restore | planned |
-| 🚧 | **7 · Release** | Clean-machine reproduction, documentation, demo | clean-machine reproduction done on a GitHub-hosted runner (16 of 16 bundles); documentation and demo not done |
+| 🚧 | **7 · Release** | Clean-machine reproduction, documentation, demo | clean-machine reproduction done on a GitHub-hosted runner (16 of 16 bundles); versioned pre-releases from v0.1.0 (ADR 0018); documentation and demo not done |
 
 <details>
 <summary><b>Project layout</b></summary>
@@ -459,6 +460,34 @@ second computer, the hand-started `reproduce` workflow runs the same command on 
 [reproducing on a second machine](docs/operations/second-machine.md) and
 [running the verifier under its own account](docs/operations/verifier-account.md).
 
+### Releases
+
+Every [release](https://github.com/professor3333/OrderWitness/releases) is a tag `vMAJOR.MINOR.PATCH` on `main`.
+Its notes come from the [changelog](CHANGELOG.md). Each release carries:
+- the wheel and source distribution;
+- a release manifest (the commit, the job policy and prompt digests, the verifier key id);
+- an archive of every signed verdict and evidence bundle;
+- `SHA256SUMS`.
+
+Every 0.x release is a pre-release; `v1.0.0` waits for the blueprint's release gates
+([ADR 0018](docs/decisions/0018-versions-and-releases.md)). To install the CLI from a release:
+
+```bash
+uv tool install https://github.com/professor3333/OrderWitness/releases/download/v0.1.0/orderwitness-0.1.0-py3-none-any.whl
+ow --version
+```
+
+To make a release:
+1. Add each change to the changelog's Unreleased section as it lands.
+2. In one pull request, bump the version and move Unreleased under it.
+3. After that pull request is merged, dry-run the `release` workflow on `main`, then push an annotated tag.
+
+The tag starts the workflow:
+- it checks the tag against the version and the changelog;
+- it runs every check, then builds the package and installs it in a clean environment;
+- the installed CLI runs the demo job and re-checks every signed verdict;
+- finally, it publishes the release.
+
 ### Screening new repositories
 
 Curators bring up new benchmark incidents with `ow-curate`, following the pre-registered protocol in
@@ -499,6 +528,7 @@ upstream projects. Only the separate `reproduce` workflow does, and only when st
 | [0015](docs/decisions/0015-local-inference.md) | A pinned local model, served on a private socket, held to a grammar per job |
 | [0016](docs/decisions/0016-job-loop.md) | One job, one ledger run: references, a fixed fast path, then one paid decision at a time |
 | [0017](docs/decisions/0017-searching-policy.md) | The fixed policy searches for the polluter first; a model only chooses which written key to restore |
+| [0018](docs/decisions/0018-versions-and-releases.md) | Semantic versions, tags on main, 0.x pre-releases published from a tag by a checked workflow |
 
 ## Data and attribution
 
