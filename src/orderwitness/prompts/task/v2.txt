@@ -1,0 +1,15 @@
+VICTIM: test $victim
+TARGET FAILURE: $failure
+EARLIER TESTS, IN CAPTURED ORDER: $predecessors
+WITNESSED PAIR: $witnessed
+
+DATA, what a static reading of the polluter's source found (hints, not evidence):
+$polluter
+
+DATA, state handles the polluter writes, which a restore probe may name:
+$candidates
+
+DATA, steps so far:
+$steps
+
+BUDGET: this is decision $decision of at most $decisions; $replays of $executions replays used.

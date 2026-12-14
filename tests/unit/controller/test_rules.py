@@ -4,7 +4,7 @@ import pytest
 
 from orderwitness.context.rank import RankedTest
 from orderwitness.controller import policy
-from orderwitness.controller.rules import NoProgress, holds, witnessed_pair
+from orderwitness.controller.rules import NoProgress, holds, restored, witnessed_pair
 from orderwitness.controller.steps import Actor, Step, action_key
 from orderwitness.models.enums import ProbeResult
 from orderwitness.tools.actions import DECISION, Decision, Tool
@@ -105,3 +105,23 @@ def test_a_suspect_is_clear_only_when_it_alone_scores_highest_and_enough(
 def test_policy_decisions_are_decisions_a_model_could_have_written(decision: Decision) -> None:
     written = decision.model_dump_json()
     assert action_key(DECISION.validate_json(written)) == action_key(decision)
+
+
+def test_a_restore_is_tried_once_dispatched_on_the_polluter_alone() -> None:
+    def restoring(number: int, handle: str, polluter: int, result: ToolResult = OK) -> Step:
+        return Step(
+            number=number,
+            actor=Actor.MODEL,
+            decision=policy.restore(polluter, 4, handle),
+            result=result,
+        )
+
+    timed_out = ToolResult(tool=Tool.PROBE, dispatched=True, code="TIMEOUT", message="slow")
+    steps = [
+        restoring(1, "H1", 2),
+        restoring(2, "H2", 2, REFUSED),
+        restoring(3, "H3", 1),
+        restoring(4, "H4", 2, timed_out),
+        restoring(5, "H1", 2),
+    ]
+    assert {handle: s.number for handle, s in restored(steps, 2).items()} == {"H1": 1, "H4": 4}

@@ -17,6 +17,7 @@ from collections.abc import Sequence
 
 from orderwitness.controller.steps import Step
 from orderwitness.models.enums import ProbeResult
+from orderwitness.tools.actions import ProbeDecision, RestoreArgs
 
 INCONSISTENT_LIMIT = 2
 NO_PROGRESS_LIMIT = 2
@@ -60,3 +61,22 @@ def witnessed_pair(steps: Sequence[Step], victim: int) -> tuple[int, str] | None
         ):
             return seen.actual_order[0], seen.event
     return None
+
+
+def restored(steps: Sequence[Step], polluter: int) -> dict[str, Step]:
+    """The restores already run after ``polluter`` alone, by state handle, each at its first step.
+
+    A restore counts once it was dispatched, whatever came back: asking for it again would
+    only show the same receipt.
+    """
+    tried: dict[str, Step] = {}
+    for step in steps:
+        decision = step.decision
+        if (
+            isinstance(decision, ProbeDecision)
+            and isinstance(decision.args, RestoreArgs)
+            and decision.args.ordered_ids == (polluter,)
+            and step.result.dispatched
+        ):
+            tried.setdefault(decision.args.handle, step)
+    return tried

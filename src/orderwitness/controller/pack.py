@@ -19,6 +19,7 @@ from string import Template
 
 from pydantic import Field
 
+from orderwitness.controller.rules import restored, witnessed_pair
 from orderwitness.controller.steps import OUTAGE, Actor, Step
 from orderwitness.ledger.records import canonical_json
 from orderwitness.models.base import StrictModel
@@ -116,6 +117,7 @@ def render(
 ) -> list[Message]:
     """The two messages, showing every step but the first ``omitted``."""
     decided = sum(step.actor is Actor.MODEL for step in steps)
+    found = witnessed_pair(steps, facts.victim)
     shown = [describe(step) for step in steps[omitted:]]
     if omitted:
         shown.insert(0, f"({omitted} earlier steps are not shown)")
@@ -125,6 +127,9 @@ def render(
         predecessors=_tests(facts.predecessors),
         suspects="\n".join(_suspect(s) for s in facts.suspects[:MAX_SUSPECTS]) or "none found",
         states="\n".join(_state(s) for s in facts.states) or "none",
+        witnessed=_witnessed(found),
+        polluter=_polluter(facts, found),
+        candidates=_candidates(facts, steps, found),
         steps="\n".join(shown) or "none yet",
         decision=decided + 1,
         decisions=facts.decisions,
@@ -182,3 +187,32 @@ def _state(option: StateOption) -> str:
     writers = ", ".join(str(test) for test in option.writers)
     noun = "test" if len(option.writers) == 1 else "tests"
     return f"{option.id} = {option.handle}, written by {noun} {writers}"
+
+
+def _witnessed(found: tuple[int, str] | None) -> str:
+    if found is None:
+        return "none yet"
+    polluter, event = found
+    return f"test {polluter}, then the victim fails with the target failure (receipt {event})"
+
+
+def _polluter(facts: JobFacts, found: tuple[int, str] | None) -> str:
+    if found is None:
+        return "no polluter has been witnessed yet"
+    suspect = next((s for s in facts.suspects if s.test == found[0]), None)
+    return "nothing" if suspect is None else _suspect(suspect)
+
+
+def _candidates(facts: JobFacts, steps: Sequence[Step], found: tuple[int, str] | None) -> str:
+    """The handles the witnessed polluter writes, each marked once it has been restored."""
+    if found is None:
+        return "none yet"
+    tried = restored(steps, found[0])
+    lines = []
+    for option in facts.states:
+        if found[0] not in option.writers:
+            continue
+        step = tried.get(option.id)
+        mark = "" if step is None else f" (restored in step {step.number}; not again)"
+        lines.append(_state(option) + mark)
+    return "\n".join(lines) or "none"

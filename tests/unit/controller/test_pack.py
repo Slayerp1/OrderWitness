@@ -14,11 +14,12 @@ from orderwitness.controller.pack import (
     pack,
 )
 from orderwitness.controller.steps import Actor, Step
-from orderwitness.models.enums import Phase
+from orderwitness.models.enums import Phase, ProbeResult
 from orderwitness.models.handle import StateHandle
 from orderwitness.prompts import SYSTEM, TASK, load
 from orderwitness.providers.base import Message, Role
 from orderwitness.tools.actions import DECISION, Tool
+from orderwitness.tools.observe import Observed
 from orderwitness.tools.registry import Refusal, ToolResult
 
 FACTS = JobFacts(
@@ -167,3 +168,58 @@ def test_the_suspect_list_is_bounded() -> None:
     assert text.count("(score 1)") == MAX_SUSPECTS
     assert "assigns m.a0 (line 1); assigns m.a1 (line 2); assigns m.a2 (line 3); and 2 more" in text
     assert "steps so far:\nnone yet" in text
+
+
+def observed_step(number: int, args: dict[str, object], seen: Observed) -> Step:
+    decision = DECISION.validate_json(
+        json.dumps({"action": "probe", "args": {"victim_id": 4, **args}})
+    )
+    return Step(
+        number=number,
+        actor=Actor.POLICY,
+        decision=decision,
+        result=ToolResult(tool=Tool.PROBE, dispatched=True, output=seen.model_dump_json()),
+        observed=seen,
+    )
+
+
+def test_the_v2_task_names_the_witnessed_pair_and_the_handles_its_polluter_writes() -> None:
+    facts = FACTS.model_copy(
+        update={
+            "states": (
+                *FACTS.states,
+                StateOption(id="H2", handle=StateHandle(kind="env", name="OW_OTHER"), writers=(1,)),
+                StateOption(
+                    id="H3", handle=StateHandle(kind="env", name="OW_DECOY"), writers=(1, 2)
+                ),
+            )
+        }
+    )
+    system, task = load("system/v2"), load("task/v2")
+    before = pack(facts, [], by_characters, system=system, task=task)[1].content
+    assert "WITNESSED PAIR: none yet" in before
+    assert "state handles the polluter writes, which a restore probe may name:\nnone yet" in before
+
+    pair = Observed(
+        event="E3", outcome=ProbeResult.TARGET_FAIL, actual_order=(2, 4), duration_ms=40
+    )
+    rescue = pair.model_copy(
+        update={
+            "event": "E4",
+            "outcome": ProbeResult.PASS,
+            "restored": "H3",
+            "restore_changed": True,
+        }
+    )
+    steps = [
+        observed_step(1, {"recipe": "pair", "ordered_ids": [2]}, pair),
+        observed_step(2, {"recipe": "restore", "ordered_ids": [2], "handle": "H3"}, rescue),
+    ]
+    text = pack(facts, steps, by_characters, system=system, task=task)[1].content
+    assert (
+        "WITNESSED PAIR: test 2, then the victim fails with the target failure (receipt E3)" in text
+    )
+    assert "test 2 (score 4): writes environment variable OW_STATE" in text
+    assert "H1 = env:OW_STATE, written by test 2\n" in text
+    assert "H3 = env:OW_DECOY, written by tests 1, 2 (restored in step 2; not again)" in text
+    assert "H2 = env:OW_OTHER" not in text
