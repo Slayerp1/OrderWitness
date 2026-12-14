@@ -427,6 +427,8 @@ tests/               unit, integration, container and guest-compatibility suites
 
 ## Development
 
+How to propose a change, and the rules results follow, are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ```bash
 uv sync                 # create the environment from uv.lock
 uv run pytest           # full suite; container tests skip when no engine is running

@@ -10,6 +10,10 @@ projects.
 
 ## [Unreleased]
 
+### Added
+
+- A contributing guide: setting up, making a change, the rules for evidence and results, and what may be committed.
+
 ## [0.1.0] - 2026-12-14
 
 The first release: everything from the first commit to the searching job loop (pull requests #1–#66).
