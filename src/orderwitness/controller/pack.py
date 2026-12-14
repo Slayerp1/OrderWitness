@@ -19,7 +19,7 @@ from string import Template
 
 from pydantic import Field
 
-from orderwitness.controller.steps import Actor, Step
+from orderwitness.controller.steps import OUTAGE, Actor, Step
 from orderwitness.ledger.records import canonical_json
 from orderwitness.models.base import StrictModel
 from orderwitness.models.enums import Phase
@@ -140,7 +140,7 @@ def render(
 def describe(step: Step) -> str:
     """One line per step: who decided, what was asked, and what came back."""
     if step.decision is None:
-        asked = "an unreadable decision"
+        asked = "a decision that was not answered" if step.result.code == OUTAGE else "a reply"
     else:
         asked = canonical_json(step.decision.model_dump(mode="json", include={"action", "args"}))
         if step.decision.prediction:
@@ -148,6 +148,8 @@ def describe(step: Step) -> str:
     result = step.result
     if step.repeat_of is not None:
         seen = f"not run again, the same as step {step.repeat_of}: {_outcome(step)}"
+    elif result.code == OUTAGE:
+        seen = f"{OUTAGE}: {result.message}"
     elif not result.dispatched:
         seen = f"refused, {result.code}: {result.message}"
     else:

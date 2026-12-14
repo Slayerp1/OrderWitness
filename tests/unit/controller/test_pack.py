@@ -110,7 +110,7 @@ def test_refusals_repeats_and_failures_say_what_happened() -> None:
         ),
     )
     assert describe(refused) == (
-        "1. model: an unreadable decision -> refused, MALFORMED: the decision is not JSON"
+        "1. model: a reply -> refused, MALFORMED: the decision is not JSON"
     )
     repeat = Step(
         number=4,

@@ -14,6 +14,9 @@ from orderwitness.tools.actions import Decision, Tool
 from orderwitness.tools.observe import Observed
 from orderwitness.tools.registry import ToolResult
 
+OUTAGE = "OUTAGE"
+"""The code of a step whose decision the model never answered, even after retries."""
+
 
 class Actor(StrEnum):
     POLICY = "policy"
