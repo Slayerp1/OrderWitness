@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "incident": {
+    "schema_version": 1,
+    "repository": "https://github.com/kade-robertson/config-better",
+    "revision": "c14638da3fe95a669a04db2602e1f6ea15591c36",
+    "image_digest": null,
+    "runner": {
+      "python_version": "3.8",
+      "pytest_version": "7.0.1",
+      "disabled_plugins": [],
+      "hash_seed": "0",
+      "environment": {},
+      "workspace": "scratch_copy"
+    },
+    "order": [
+      "tests/test___init__.py::TestRmdirs::test_windows_edgecase_rmdir",
+      "tests/test___init__.py::TestMacNoXDG::test_noxdg_config",
+      "tests/test___init__.py::TestWindowsNoXDG::test_noxdg_config",
+      "tests/test___init__.py::TestLinuxNoXDG::test_noxdg_data",
+      "tests/test___init__.py::TestMacForceUnix::test_noxdg_config",
+      "tests/test___init__.py::TestRmdirs::test_cache_rmdir",
+      "tests/test___init__.py::TestRmdirs::test_config_rmdir",
+      "tests/test___init__.py::TestXDG::test_xdg_cache",
+      "tests/test___init__.py::TestMakedirs::test_cache_dir",
+      "tests/test___init__.py::TestMakedirs::test_config_dir",
+      "tests/test___init__.py::TestMacNoXDG::test_noxdg_cache",
+      "tests/test___init__.py::TestRmdirs::test_data_rmdir",
+      "tests/test___init__.py::TestXDG::test_xdg_data",
+      "tests/test___init__.py::TestLinuxNoXDG::test_noxdg_cache"
+    ],
+    "victim": "tests/test___init__.py::TestLinuxNoXDG::test_noxdg_cache",
+    "signature": {
+      "phase": "call",
+      "exception_type": "builtins.AssertionError",
+      "location": "tests/test___init__.py:124",
+      "message_fingerprint": "ee00702ab2b0797c0dc7b33a147518af8cf7a63a24ff4a2af4667d4d93fbcfab"
+    },
+    "provenance": "reconstructed"
+  },
+  "polluter": "tests/test___init__.py::TestXDG::test_xdg_data",
+  "handle": {
+    "kind": "env",
+    "name": "XDG_CACHE_HOME"
+  },
+  "project_tree": "0dff75be20fe56f5db04e69a727afbcf6d8c8370b909100057c4e8390c1b0a65",
+  "image": "sha256:f58e0b83444696953df31848b3512b9313ae47658a02ce039fccd7271c2beac0"
+}

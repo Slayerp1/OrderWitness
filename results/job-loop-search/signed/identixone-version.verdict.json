@@ -1,0 +1,361 @@
+{
+  "statement": {
+    "schema_version": 1,
+    "candidate": {
+      "schema_version": 1,
+      "incident": {
+        "schema_version": 1,
+        "repository": "https://github.com/identixone/identixone-python",
+        "revision": "232e5dfcf98ebe91a3ed433a265be161ee965a5e",
+        "image_digest": null,
+        "runner": {
+          "python_version": "3.6",
+          "pytest_version": "5.2.1",
+          "disabled_plugins": [],
+          "hash_seed": "0",
+          "environment": {}
+        },
+        "order": [
+          "tests/api/test_api_modules.py::TestAPISourcesModule::test_get_sources",
+          "tests/api/test_api_modules.py::TestAPIPersonListsModule::test_person_list_create",
+          "tests/api/test_api_modules.py::TestAPIPersonListsModule::test_person_list_idxids_list",
+          "tests/api/test_api_client.py::TestAPIClient::test_version_get_from_environ",
+          "tests/api/test_api_modules.py::TestAPIUsersModule::test_users_delete_tokens",
+          "tests/api/test_api_modules.py::TestAPIUsersModule::test_users_me",
+          "tests/api/test_api_modules.py::TestAPIUsersModule::test_users_change_password_no_none_values_in_request",
+          "tests/api/test_api_modules.py::TestAPIPersonListsModule::test_person_list_create_idxids",
+          "tests/api/test_api_modules.py::TestAPIPersonsModule::test_reinit_image_persons_fill_optional_values_in_request",
+          "tests/api/test_api_modules.py::TestAPIPersonListsModule::test_person_list_create_idxids_in_lists",
+          "tests/api/test_api_modules.py::TestAPIUtilityModule::test_utility_liveness",
+          "tests/api/test_api_modules.py::TestAPIPersonsModule::test_reinit_image_persons_no_none_values_in_request",
+          "tests/api/test_api_modules.py::TestAPINotificationsModule::test_get_notifications",
+          "tests/api/test_api_client.py::TestAPIClient::test_unsupported_version_raises_exception"
+        ],
+        "victim": "tests/api/test_api_client.py::TestAPIClient::test_unsupported_version_raises_exception",
+        "signature": {
+          "phase": "call",
+          "exception_type": "builtins.AssertionError",
+          "location": "tests/api/test_api_client.py:17",
+          "message_fingerprint": null
+        },
+        "provenance": "reconstructed"
+      },
+      "polluter": "tests/api/test_api_client.py::TestAPIClient::test_version_get_from_environ",
+      "handle": {
+        "kind": "env",
+        "name": "IDENTIXONE_VERSION"
+      },
+      "project_tree": "d61c75cd877c22c23e78750ff7a4d11e0ea237bea149038f38b35f765201a7c1",
+      "image": "sha256:80269ad59994a4feb8341670d5c1a2baf10e623788f83d725000ef7078b0f365"
+    },
+    "candidate_digest": "b27eadbabf55be96670c9b27b54f8b0e8103c33e62b69fed619d0378f45c4c53",
+    "verdict": "mechanism_supported",
+    "stale_reasons": [],
+    "project_tree_before": "d61c75cd877c22c23e78750ff7a4d11e0ea237bea149038f38b35f765201a7c1",
+    "project_tree_after": "d61c75cd877c22c23e78750ff7a4d11e0ea237bea149038f38b35f765201a7c1",
+    "report": {
+      "polluter": "tests/api/test_api_client.py::TestAPIClient::test_version_get_from_environ",
+      "victim": "tests/api/test_api_client.py::TestAPIClient::test_unsupported_version_raises_exception",
+      "target": {
+        "phase": "call",
+        "exception_type": "builtins.AssertionError",
+        "location": "tests/api/test_api_client.py:17",
+        "message_fingerprint": null
+      },
+      "handle": {
+        "kind": "env",
+        "name": "IDENTIXONE_VERSION"
+      },
+      "seed": 1366468383,
+      "trials_per_arm": 3,
+      "trials": [
+        {
+          "index": 0,
+          "recipe": "pair",
+          "observation": {
+            "result": "target_fail",
+            "reason": null,
+            "victim_signature": {
+              "phase": "call",
+              "exception_type": "builtins.AssertionError",
+              "location": "tests/api/test_api_client.py:17",
+              "message_fingerprint": "1fe7c5d7bdfce416b5875ab56db64d15367af69506315ef1a9cd3e3a1e2be503"
+            }
+          },
+          "actual_order": [
+            "tests/api/test_api_client.py::TestAPIClient::test_version_get_from_environ",
+            "tests/api/test_api_client.py::TestAPIClient::test_unsupported_version_raises_exception"
+          ],
+          "wall_ms": 964,
+          "image": "sha256:80269ad59994a4feb8341670d5c1a2baf10e623788f83d725000ef7078b0f365",
+          "intervention_changed": null
+        },
+        {
+          "index": 1,
+          "recipe": "alone",
+          "observation": {
+            "result": "pass",
+            "reason": null,
+            "victim_signature": null
+          },
+          "actual_order": [
+            "tests/api/test_api_client.py::TestAPIClient::test_unsupported_version_raises_exception"
+          ],
+          "wall_ms": 513,
+          "image": "sha256:80269ad59994a4feb8341670d5c1a2baf10e623788f83d725000ef7078b0f365",
+          "intervention_changed": null
+        },
+        {
+          "index": 2,
+          "recipe": "transfer",
+          "observation": {
+            "result": "target_fail",
+            "reason": null,
+            "victim_signature": {
+              "phase": "call",
+              "exception_type": "builtins.AssertionError",
+              "location": "tests/api/test_api_client.py:17",
+              "message_fingerprint": "1fe7c5d7bdfce416b5875ab56db64d15367af69506315ef1a9cd3e3a1e2be503"
+            }
+          },
+          "actual_order": [
+            "tests/api/test_api_client.py::TestAPIClient::test_unsupported_version_raises_exception"
+          ],
+          "wall_ms": 1654,
+          "image": "sha256:80269ad59994a4feb8341670d5c1a2baf10e623788f83d725000ef7078b0f365",
+          "intervention_changed": true
+        },
+        {
+          "index": 3,
+          "recipe": "alone",
+          "observation": {
+            "result": "pass",
+            "reason": null,
+            "victim_signature": null
+          },
+          "actual_order": [
+            "tests/api/test_api_client.py::TestAPIClient::test_unsupported_version_raises_exception"
+          ],
+          "wall_ms": 864,
+          "image": "sha256:80269ad59994a4feb8341670d5c1a2baf10e623788f83d725000ef7078b0f365",
+          "intervention_changed": null
+        },
+        {
+          "index": 4,
+          "recipe": "sham",
+          "observation": {
+            "result": "target_fail",
+            "reason": null,
+            "victim_signature": {
+              "phase": "call",
+              "exception_type": "builtins.AssertionError",
+              "location": "tests/api/test_api_client.py:17",
+              "message_fingerprint": "1fe7c5d7bdfce416b5875ab56db64d15367af69506315ef1a9cd3e3a1e2be503"
+            }
+          },
+          "actual_order": [
+            "tests/api/test_api_client.py::TestAPIClient::test_version_get_from_environ",
+            "tests/api/test_api_client.py::TestAPIClient::test_unsupported_version_raises_exception"
+          ],
+          "wall_ms": 773,
+          "image": "sha256:80269ad59994a4feb8341670d5c1a2baf10e623788f83d725000ef7078b0f365",
+          "intervention_changed": false
+        },
+        {
+          "index": 5,
+          "recipe": "restore",
+          "observation": {
+            "result": "pass",
+            "reason": null,
+            "victim_signature": null
+          },
+          "actual_order": [
+            "tests/api/test_api_client.py::TestAPIClient::test_version_get_from_environ",
+            "tests/api/test_api_client.py::TestAPIClient::test_unsupported_version_raises_exception"
+          ],
+          "wall_ms": 659,
+          "image": "sha256:80269ad59994a4feb8341670d5c1a2baf10e623788f83d725000ef7078b0f365",
+          "intervention_changed": true
+        },
+        {
+          "index": 6,
+          "recipe": "sham",
+          "observation": {
+            "result": "target_fail",
+            "reason": null,
+            "victim_signature": {
+              "phase": "call",
+              "exception_type": "builtins.AssertionError",
+              "location": "tests/api/test_api_client.py:17",
+              "message_fingerprint": "1fe7c5d7bdfce416b5875ab56db64d15367af69506315ef1a9cd3e3a1e2be503"
+            }
+          },
+          "actual_order": [
+            "tests/api/test_api_client.py::TestAPIClient::test_version_get_from_environ",
+            "tests/api/test_api_client.py::TestAPIClient::test_unsupported_version_raises_exception"
+          ],
+          "wall_ms": 731,
+          "image": "sha256:80269ad59994a4feb8341670d5c1a2baf10e623788f83d725000ef7078b0f365",
+          "intervention_changed": false
+        },
+        {
+          "index": 7,
+          "recipe": "restore",
+          "observation": {
+            "result": "pass",
+            "reason": null,
+            "victim_signature": null
+          },
+          "actual_order": [
+            "tests/api/test_api_client.py::TestAPIClient::test_version_get_from_environ",
+            "tests/api/test_api_client.py::TestAPIClient::test_unsupported_version_raises_exception"
+          ],
+          "wall_ms": 793,
+          "image": "sha256:80269ad59994a4feb8341670d5c1a2baf10e623788f83d725000ef7078b0f365",
+          "intervention_changed": true
+        },
+        {
+          "index": 8,
+          "recipe": "sham",
+          "observation": {
+            "result": "target_fail",
+            "reason": null,
+            "victim_signature": {
+              "phase": "call",
+              "exception_type": "builtins.AssertionError",
+              "location": "tests/api/test_api_client.py:17",
+              "message_fingerprint": "1fe7c5d7bdfce416b5875ab56db64d15367af69506315ef1a9cd3e3a1e2be503"
+            }
+          },
+          "actual_order": [
+            "tests/api/test_api_client.py::TestAPIClient::test_version_get_from_environ",
+            "tests/api/test_api_client.py::TestAPIClient::test_unsupported_version_raises_exception"
+          ],
+          "wall_ms": 495,
+          "image": "sha256:80269ad59994a4feb8341670d5c1a2baf10e623788f83d725000ef7078b0f365",
+          "intervention_changed": false
+        },
+        {
+          "index": 9,
+          "recipe": "alone",
+          "observation": {
+            "result": "pass",
+            "reason": null,
+            "victim_signature": null
+          },
+          "actual_order": [
+            "tests/api/test_api_client.py::TestAPIClient::test_unsupported_version_raises_exception"
+          ],
+          "wall_ms": 425,
+          "image": "sha256:80269ad59994a4feb8341670d5c1a2baf10e623788f83d725000ef7078b0f365",
+          "intervention_changed": null
+        },
+        {
+          "index": 10,
+          "recipe": "pair",
+          "observation": {
+            "result": "target_fail",
+            "reason": null,
+            "victim_signature": {
+              "phase": "call",
+              "exception_type": "builtins.AssertionError",
+              "location": "tests/api/test_api_client.py:17",
+              "message_fingerprint": "1fe7c5d7bdfce416b5875ab56db64d15367af69506315ef1a9cd3e3a1e2be503"
+            }
+          },
+          "actual_order": [
+            "tests/api/test_api_client.py::TestAPIClient::test_version_get_from_environ",
+            "tests/api/test_api_client.py::TestAPIClient::test_unsupported_version_raises_exception"
+          ],
+          "wall_ms": 540,
+          "image": "sha256:80269ad59994a4feb8341670d5c1a2baf10e623788f83d725000ef7078b0f365",
+          "intervention_changed": null
+        },
+        {
+          "index": 11,
+          "recipe": "transfer",
+          "observation": {
+            "result": "target_fail",
+            "reason": null,
+            "victim_signature": {
+              "phase": "call",
+              "exception_type": "builtins.AssertionError",
+              "location": "tests/api/test_api_client.py:17",
+              "message_fingerprint": "1fe7c5d7bdfce416b5875ab56db64d15367af69506315ef1a9cd3e3a1e2be503"
+            }
+          },
+          "actual_order": [
+            "tests/api/test_api_client.py::TestAPIClient::test_unsupported_version_raises_exception"
+          ],
+          "wall_ms": 1082,
+          "image": "sha256:80269ad59994a4feb8341670d5c1a2baf10e623788f83d725000ef7078b0f365",
+          "intervention_changed": true
+        },
+        {
+          "index": 12,
+          "recipe": "transfer",
+          "observation": {
+            "result": "target_fail",
+            "reason": null,
+            "victim_signature": {
+              "phase": "call",
+              "exception_type": "builtins.AssertionError",
+              "location": "tests/api/test_api_client.py:17",
+              "message_fingerprint": "1fe7c5d7bdfce416b5875ab56db64d15367af69506315ef1a9cd3e3a1e2be503"
+            }
+          },
+          "actual_order": [
+            "tests/api/test_api_client.py::TestAPIClient::test_unsupported_version_raises_exception"
+          ],
+          "wall_ms": 970,
+          "image": "sha256:80269ad59994a4feb8341670d5c1a2baf10e623788f83d725000ef7078b0f365",
+          "intervention_changed": true
+        },
+        {
+          "index": 13,
+          "recipe": "restore",
+          "observation": {
+            "result": "pass",
+            "reason": null,
+            "victim_signature": null
+          },
+          "actual_order": [
+            "tests/api/test_api_client.py::TestAPIClient::test_version_get_from_environ",
+            "tests/api/test_api_client.py::TestAPIClient::test_unsupported_version_raises_exception"
+          ],
+          "wall_ms": 492,
+          "image": "sha256:80269ad59994a4feb8341670d5c1a2baf10e623788f83d725000ef7078b0f365",
+          "intervention_changed": true
+        },
+        {
+          "index": 14,
+          "recipe": "pair",
+          "observation": {
+            "result": "target_fail",
+            "reason": null,
+            "victim_signature": {
+              "phase": "call",
+              "exception_type": "builtins.AssertionError",
+              "location": "tests/api/test_api_client.py:17",
+              "message_fingerprint": "1fe7c5d7bdfce416b5875ab56db64d15367af69506315ef1a9cd3e3a1e2be503"
+            }
+          },
+          "actual_order": [
+            "tests/api/test_api_client.py::TestAPIClient::test_version_get_from_environ",
+            "tests/api/test_api_client.py::TestAPIClient::test_unsupported_version_raises_exception"
+          ],
+          "wall_ms": 459,
+          "image": "sha256:80269ad59994a4feb8341670d5c1a2baf10e623788f83d725000ef7078b0f365",
+          "intervention_changed": null
+        }
+      ]
+    },
+    "verifier": {
+      "key_id": "4f921ebf728ca7702aebff90a7dec1dcc9dcae15e3d5b4f26b7f19b27760928b",
+      "software": "orderwitness 0.0.1",
+      "os_uid": 501
+    },
+    "issued_at": "2026-12-14T14:25:28Z"
+  },
+  "signature": "g75EBDgDfJ72K+MJ6Nw7YI1ymwdaL4A6/pB4eq4nQiW5Skj6NyzOoTu0v1APbSzz9WQ8rxiCL+gBRdurmVXODA=="
+}

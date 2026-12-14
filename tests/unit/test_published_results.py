@@ -273,26 +273,43 @@ def test_published_reproduction_runs_cover_published_bundles_and_name_no_one() -
 
 
 JOB_LOOP = REPO / "results" / "job-loop"
+JOB_LOOP_SEARCH = REPO / "results" / "job-loop-search"
+JOB_RESULTS = {
+    # Mechanism, order-witness and closed jobs per arm, and the decisions each arm paid for.
+    JOB_LOOP: ({"fixed": (2, 2, 9), "model": (2, 2, 9)}, {"fixed": 0, "model": 25}),
+    JOB_LOOP_SEARCH: ({"fixed": (3, 10, 0), "model": (2, 11, 0)}, {"fixed": 0, "model": 6}),
+}
 
 
-def _jobs() -> list[dict[str, Any]]:
-    jobs: list[dict[str, Any]] = json.loads((JOB_LOOP / "jobs.json").read_text())["jobs"]
+def _jobs(results: Path) -> list[dict[str, Any]]:
+    jobs: list[dict[str, Any]] = json.loads((results / "jobs.json").read_text())["jobs"]
     return jobs
 
 
-def _job_report(arm: str, incident: str) -> JobReport:
-    return JobReport.model_validate_json((JOB_LOOP / arm / f"{incident}.json").read_text())
+def _job_report(results: Path, arm: str, incident: str) -> JobReport:
+    return JobReport.model_validate_json((results / arm / f"{incident}.json").read_text())
 
 
-def test_the_job_loop_results_are_published_as_measured() -> None:
+def _ranked_polluter(incident: str) -> str:
+    """The polluter the published ranked search narrowed this incident to."""
+    path = HELDOUT / f"{incident}.ranked.json"
+    if not path.is_file():
+        path = REPO / "results" / "search-ranked" / f"{incident}.json"
+    report = SearchReport.model_validate_json(path.read_text())
+    assert report.polluter is not None
+    return report.polluter
+
+
+@pytest.mark.parametrize("results", list(JOB_RESULTS), ids=lambda p: p.name)
+def test_the_job_loop_results_are_published_as_measured(results: Path) -> None:
     recipes = {
         (source["repository"].rstrip("/"), source["revision"]): source["tree"]["sha256"]
         for source in (json.loads(p.read_text()) for p in (REPO / "recipes").glob("*/source.json"))
     }
     tally: Counter[tuple[str, str]] = Counter()
     decisions: Counter[str] = Counter()
-    for job in _jobs():
-        report = _job_report(job["arm"], job["incident"])
+    for job in _jobs(results):
+        report = _job_report(results, job["arm"], job["incident"])
         manifest = IncidentManifest.model_validate_json(
             (REPO / "benchmark" / "public" / f"{job['incident']}.json").read_text()
         )
@@ -308,21 +325,30 @@ def test_the_job_loop_results_are_published_as_measured() -> None:
         level = "closed" if report.submission is None else report.submission.claim_level.value
         tally[job["arm"], level] += 1
         decisions[job["arm"]] += report.spent.decisions
-    for arm in ("fixed", "model"):
-        assert (tally[arm, "mechanism"], tally[arm, "order_witness"], tally[arm, "closed"]) == (
-            2,
-            2,
-            9,
-        )
-    assert decisions == {"fixed": 0, "model": 25}
+    claims, paid = JOB_RESULTS[results]
+    for arm, expected in claims.items():
+        levels = ("mechanism", "order_witness", "closed")
+        assert tuple(tally[arm, level] for level in levels) == expected
+    assert decisions == paid
+
+
+def test_the_searching_job_loop_narrows_to_the_ranked_search_polluter() -> None:
+    for job in _jobs(JOB_LOOP_SEARCH):
+        report = _job_report(JOB_LOOP_SEARCH, job["arm"], job["incident"])
+        assert report.submission is not None
+        assert report.submission.polluter == _ranked_polluter(job["incident"])
+        assert report.references_held
 
 
 @pytest.mark.parametrize(
     "candidate_path",
-    sorted((JOB_LOOP / "signed").glob("*.candidate.json")),
-    ids=lambda p: p.name.split(".")[0],
+    sorted(
+        path for results in JOB_RESULTS for path in (results / "signed").glob("*.candidate.json")
+    ),
+    ids=lambda p: f"{p.parents[1].name}-{p.name.split('.')[0]}",
 )
 def test_the_job_loop_mechanism_claims_were_verified_and_signed(candidate_path: Path) -> None:
+    results = candidate_path.parents[1]
     public = load_public_key((SIGNED / "verifier.pub").read_bytes())
     candidate = Candidate.model_validate_json(candidate_path.read_bytes())
     verdict_path = candidate_path.with_name(
@@ -331,11 +357,26 @@ def test_the_job_loop_mechanism_claims_were_verified_and_signed(candidate_path: 
     statement = check_verdict(verdict_path.read_text(), public, candidate=candidate).statement
     assert statement.verdict is Verdict.MECHANISM_SUPPORTED
     incident = candidate_path.name.removesuffix(".candidate.json")
-    report = _job_report("fixed", incident)
-    job = next(j for j in _jobs() if (j["arm"], j["incident"]) == ("fixed", incident))
+    report = _job_report(results, "fixed", incident)
+    job = next(j for j in _jobs(results) if (j["arm"], j["incident"]) == ("fixed", incident))
     assert report.submission is not None
     assert (report.submission.polluter, report.submission.handle) == (
         candidate.polluter,
         candidate.handle,
     )
     assert (candidate.image, candidate.project_tree) == (job["image"], job["source_tree"])
+
+
+def test_every_mechanism_the_fixed_searching_policy_claimed_was_signed() -> None:
+    claimed = {
+        job["incident"]
+        for job in _jobs(JOB_LOOP_SEARCH)
+        if (report := _job_report(JOB_LOOP_SEARCH, job["arm"], job["incident"])).submission
+        and report.submission.handle is not None
+        and job["arm"] == "fixed"
+    }
+    signed = {
+        path.name.removesuffix(".candidate.json")
+        for path in (JOB_LOOP_SEARCH / "signed").glob("*.candidate.json")
+    }
+    assert claimed == signed
