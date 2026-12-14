@@ -541,7 +541,8 @@ is never redistributed: recipes and incidents hold identifiers, digests and depe
 Apache-2.0 (cornice.ext.swagger, terrascan, coinbase-commerce-python, crom, tokendito), BSD-3-Clause (scikit-hep,
 easypy, pyMeterBus), MIT (identixone-python, wcraas_common, vcdriver, config-better, chuda, django-hug, authnzerver,
 pydbvolve, epsagon-python, metcli, sqs-polling, anonapi, webssh, clashogram, myr-base, limitediterables, multiindex,
-knack) and the Unlicense, declared in logx's `pyproject.toml`.
+knack) and the Unlicense, declared in logx's `pyproject.toml`. [ATTRIBUTION.md](ATTRIBUTION.md) lists every project
+with its revision, the dataset notice and the model's license; a test keeps it in step with the recipes.
 
 ## Security
 

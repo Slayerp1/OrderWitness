@@ -15,6 +15,8 @@ projects.
 - A contributing guide: setting up, making a change, the rules for evidence and results, and what may be committed.
 - A pull request template with the project's checks, and issue forms for bug reports and feature requests. Security
   reports are sent to private vulnerability reporting instead.
+- `ATTRIBUTION.md`: the iPFlakies dataset notice, every replayed project at its revision with its license, and the
+  model's source and license. A unit test keeps it in step with the recipes and the model pin.
 
 ## [0.1.0] - 2026-12-14
 
