@@ -30,6 +30,8 @@ from orderwitness.console import (
     describe,
 )
 from orderwitness.context.rank import TIER_LABELS, RankedTest, rank_predecessors
+from orderwitness.controller.job import JobEnd, JobReport, JobStores, investigate
+from orderwitness.controller.summary import summarize
 from orderwitness.ledger.errors import LedgerError
 from orderwitness.ledger.metered import MeteredSearch, ReceiptStore, metered_search
 from orderwitness.ledger.records import digest
@@ -58,8 +60,10 @@ from orderwitness.probe.witness import (
     WitnessReport,
     check_order_witness,
 )
-from orderwitness.providers.llama_server import ServerMismatchError, ServerStartError
+from orderwitness.providers.base import Provider
+from orderwitness.providers.llama_server import LlamaServer, ServerMismatchError, ServerStartError
 from orderwitness.providers.pins import PINS, QWEN_CODER_1_5B, WeightsError
+from orderwitness.providers.recorded import RecordedOnly
 from orderwitness.sandbox import ContainerRunner, ContainerRunnerError, LocalRunner
 from orderwitness.tree import tree_digest
 from orderwitness.verifier.manifest import VerdictRejectedError, check_verdict
@@ -90,6 +94,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_collect_parser(commands)
     _add_confirm_parser(commands)
     _add_search_parser(commands)
+    _add_investigate_parser(commands)
     _add_witness_parser(commands)
     _add_verify_parser(commands)
     _add_freeze_parser(commands)
@@ -194,6 +199,60 @@ def _add_search_parser(commands: argparse._SubParsersAction[argparse.ArgumentPar
         ),
     )
     search.add_argument("--json", type=Path, help="also write the full report to this file")
+
+
+def _add_investigate_parser(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    investigate = commands.add_parser(
+        "investigate",
+        help="find the polluter and the state that explains it, one paid decision at a time",
+        description=(
+            "Run one incident as a job in a ledger. The victim alone and the captured order are "
+            "checked first; if a static reading of the source names one clear suspect writing "
+            "one environment key, its pair and restore are tried without a model. Otherwise a "
+            "pinned local model, if given, decides one step at a time. Every replay and model "
+            "call is reserved in the ledger before it starts, so the same job run again resumes. "
+            "Exit status 0 means a claim was frozen for the independent verifier and 1 means "
+            "the job closed without one. " + _EXIT_HELP
+        ),
+    )
+    _add_isolation_args(investigate)
+    investigate.add_argument(
+        "--incident", type=Path, required=True, help="incident manifest (JSON)"
+    )
+    investigate.add_argument(
+        "--ledger",
+        type=Path,
+        required=True,
+        help="the job's SQLite ledger; receipts and replies are kept in directories beside it",
+    )
+    investigate.add_argument(
+        "--model",
+        choices=sorted(PINS),
+        help="ask this pinned local model when the fixed policy cannot decide (default: none)",
+    )
+    investigate.add_argument(
+        "--weights", type=Path, help="the model's GGUF file, downloaded by you"
+    )
+    investigate.add_argument(
+        "--server", default="llama-server", help="the llama.cpp server (default: llama-server)"
+    )
+    investigate.add_argument("--server-log", type=Path, help="keep the server's log in this file")
+    investigate.add_argument(
+        "--replay",
+        action="store_true",
+        help=(
+            "show a job again from its ledger alone: nothing runs, nothing is spent, and no "
+            "model weights are needed"
+        ),
+    )
+    investigate.add_argument(
+        "--candidate",
+        type=Path,
+        help="for a mechanism claim, write the candidate the independent verifier takes",
+    )
+    investigate.add_argument("--json", type=Path, help="also write the full report to this file")
 
 
 def _add_witness_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -369,6 +428,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "collect": _run_collect,
         "confirm": _run_confirm,
         "search": _run_search,
+        "investigate": _run_investigate,
         "witness": _run_witness,
         "verify": _run_verify,
         "freeze": _run_freeze,
@@ -468,16 +528,8 @@ def _metered_search(
     ranking: Sequence[RankedTest] | None,
 ) -> MeteredSearch:
     path: Path = args.ledger
-    if isinstance(runner, ContainerRunner):
-        image = runner.image_id()
-    else:
-        image = "local:" + digest(os.path.abspath(runner.python))
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        ledger = Ledger.open(path)
-    except (OSError, sqlite3.DatabaseError) as error:
-        raise InputError(f"cannot open the ledger {path}: {error}") from error
-    with ledger:
+    image = _image_of(runner)
+    with _open_ledger(path) as ledger:
         return metered_search(
             ledger,
             ReceiptStore(path.with_name(path.name + ".receipts")),
@@ -489,6 +541,119 @@ def _metered_search(
             budget=args.budget,
             ranking=ranking,
         )
+
+
+def _image_of(runner: AnyRunner) -> str:
+    """The image a job is bound to; a local runner is named by its interpreter's path."""
+    if isinstance(runner, ContainerRunner):
+        return runner.image_id()
+    return "local:" + digest(os.path.abspath(runner.python))
+
+
+def _open_ledger(path: Path) -> Ledger:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return Ledger.open(path)
+    except (OSError, sqlite3.DatabaseError) as error:
+        raise InputError(f"cannot open the ledger {path}: {error}") from error
+
+
+def _run_investigate(args: argparse.Namespace) -> int:
+    manifest = _load_incident(args.incident)
+    if args.weights is not None and args.model is None:
+        raise InputError("--weights needs --model")
+    if args.model is not None and args.weights is None and not args.replay:
+        raise InputError("--model needs --weights, unless the job is only replayed")
+    if args.candidate is not None and args.container is None:
+        raise InputError("--candidate needs --container: the verifier replays in containers")
+    runner = _runner(
+        args,
+        hash_seed=manifest.runner.hash_seed or "0",
+        disabled_plugins=manifest.runner.disabled_plugins,
+        environment=manifest.runner.environment,
+        workspace=manifest.runner.workspace,
+    )
+    image = _image_of(runner)
+    tree = tree_digest(args.project).sha256
+    ranking = rank_predecessors(args.project, manifest.order)
+
+    def job(provider: Provider | None) -> JobReport:
+        with _open_ledger(args.ledger) as ledger:
+            return investigate(
+                ledger,
+                JobStores.beside(args.ledger),
+                runner,
+                manifest,
+                args.project,
+                source_tree=tree,
+                image=image,
+                ranking=ranking,
+                provider=provider,
+                replay=args.replay,
+            )
+
+    if args.model is None:
+        report = job(None)
+    elif args.replay:
+        report = job(RecordedOnly(PINS[args.model].model_id))
+    else:
+        try:
+            with LlamaServer(
+                PINS[args.model], args.weights, command=(args.server,), log=args.server_log
+            ) as provider:
+                report = job(provider)
+        except WeightsError as error:
+            raise InputError(str(error)) from error
+        except (ServerStartError, ServerMismatchError) as error:
+            print(f"ow investigate: the model server failed: {error}", file=sys.stderr)
+            return EXIT_INFRASTRUCTURE
+    if args.json is not None:
+        args.json.write_text(report.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    print(summarize(report))
+    for line in _investigate_next(args, manifest, report, tree, image):
+        print(line)
+    return EXIT_OK if report.end is JobEnd.SUBMITTED else EXIT_NEGATIVE
+
+
+def _investigate_next(
+    args: argparse.Namespace,
+    manifest: IncidentManifest,
+    report: JobReport,
+    tree: str,
+    image: str,
+) -> list[str]:
+    submission = report.submission
+    if submission is None:
+        return []
+    if submission.handle is None:
+        return [
+            "next: the independent verifier checks mechanism claims; check this pair with",
+            f"  ow witness --incident {args.incident} --polluter {submission.polluter} ...",
+        ]
+    if args.candidate is None:
+        return [
+            "next: freeze it for the independent verifier with --candidate, or with",
+            f"  ow freeze --incident {args.incident} --polluter {submission.polluter}"
+            f" --handle {submission.handle} ...",
+        ]
+    try:
+        candidate = Candidate(
+            schema_version=1,
+            incident=manifest,
+            polluter=submission.polluter,
+            handle=submission.handle,
+            project_tree=tree,
+            image=image,
+        )
+    except ValidationError as error:
+        raise InputError(f"cannot freeze this candidate:\n{describe(error)}") from error
+    args.candidate.write_text(candidate.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    return [
+        f"froze candidate {candidate.digest()[:16]} in {args.candidate}",
+        "next: have the independent verifier replay and sign it:",
+        f"  ow-verifier verify --candidate {args.candidate} --project {args.project}"
+        " --out verdict.json",
+    ]
 
 
 def _run_witness(args: argparse.Namespace) -> int:
