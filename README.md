@@ -110,6 +110,17 @@ cached clients and database engines, logging handlers, `sys.modules` and library
 have not been used to develop anything, so they are the next held-out set for ranked search and attribute handles.
 Sixty repositories is still a rough estimate.
 
+### Does the agent decide anything yet?
+
+Not yet. [ACTUAL RESULT, development cases only] `ow investigate` ran each of the thirteen development incidents
+as a ledger job, once with the fixed policy alone and once with the pinned 1.5B local model behind it
+([results](results/job-loop/README.md)). The fixed policy settled four with no model call: parse_it's and
+identixone's mechanisms, which the independent verifier then replayed and signed, and two order witnesses. Asked on
+the other eleven, the model made 25 decisions, all well formed, and learned nothing. 22 of them repeated a probe
+already run, none carried a prediction, and every job stopped after two decisions in a row that made no progress. The
+fixed policy stays the default. Because it does not search yet, ranked narrowing goes into it next, before any model
+call.
+
 ### parse_it in detail
 
 The iPFlakies dataset records an order-dependent pair in
@@ -317,6 +328,7 @@ uv run ow review env-polluter-bundle --decision accepted --reason "reproduced lo
 | `ow collect` | Lists node IDs in pytest's natural order without running them | collection complete | errors or no tests |
 | `ow confirm` | Victim alone ×3, then the full captured order ×3 | incident confirmed | not confirmed |
 | `ow search` | Narrows the captured order to a 1-minimal failing prefix, one replay per probe; `--strategy ranked` tests static suspects first; `--ledger` pays for each replay in the job ledger and resumes | polluter found | interaction, budget exhausted or not reproducible |
+| `ow investigate` | Runs one incident as a ledger job: the references, the fixed policy, then a pinned local model if given, one paid decision at a time; `--replay` shows a finished job again from its ledger with nothing run | a claim frozen for the verifier | closed without a claim |
 | `ow witness` | Victim alone ×3, then polluter → victim ×3 | order witness established | not established |
 | `ow verify` | Five arms ×3: alone, pair, restore, sham, transfer. Unsigned, for exploration | mechanism supported | order witness only or inconclusive |
 | `ow freeze` | Pins polluter, victim and handle to the source tree digest and the image ID | candidate written | |
@@ -344,9 +356,10 @@ trusted projects only.
 | **Independent verifier** | `ow-verifier`, a separate program with its own Ed25519 key (mode 0600, never overwritten). It re-checks the source tree, draws its own schedule seed, replays all five arms in the candidate's image and signs a verdict that binds the candidate, the tree before and after, every trial and its own identity. `ow check` rejects forged, edited and mismatched verdicts. A test enforces that the controller never imports the verifier's key or signing code. |
 | **Evidence bundles** | `ow export` packages a signed verdict with a deterministic Markdown report and a declarative replay recipe. Loading proves every file against its digest and re-derives the report and recipe from the signed verdict, so an edited report or doctored recipe is caught. `ow replay` repeats the arms offline with the verdict's own seed and reports whether it reproduced; `ow review` keeps an append-only log of the owner's decisions. |
 | **Job ledger** | A SQLite database in WAL mode that holds every run's budget, lease, attempts and events ([ADR 0012](docs/decisions/0012-job-ledger.md)). Each action's worst case is reserved before it is dispatched, dispatch is recorded before anything starts, and each attempt settles once: committed at its actual cost, released if it never ran, or lost and charged in full. Leases carry fencing tokens, so a worker that lost its lease changes nothing. Events are append-only and numbered without gaps, and the database itself refuses overspending, rewriting history and reopening a closed run. A resumed worker reconciles what was in flight instead of repeating it, so a crash never buys another run; this is tested by killing worker processes mid-run and with a stateful property test. `ow search --ledger` runs a search as a ledger job: each replay is paid for before it starts and its receipt is kept beside the ledger, so the same search run again pays only for what is missing and labels the probes it reused. The witness and the verifier still run their fresh trials outside it. |
-| **Tool interface** | What a model decision may say ([ADR 0013](docs/decisions/0013-typed-tool-actions.md)): one strict, tagged object per decision for the blueprint's four tools, a submission and a stop, with every cap enforced. Tests, spans, state and receipts are named only by handles issued for one job, so a node ID, a path or a literal environment key never validates, and sham and transfer cannot be asked for. A registry refuses malformed text, invented actions, bad arguments and unissued handles with typed codes before any handler runs, and caps output at 8 KiB. Seventeen hostile decisions are shown never to reach a handler. The probe and evidence handlers are real: a probe replays the named tests through the job ledger in a fresh guest, restoring one issued handle when asked, and returns only an observation in handles (the outcome, the tests that ran, the normalized failure, whether the restore changed anything), never output, messages, paths or values; evidence shows committed receipts again as a paid read. Scripted decisions run through every layer with each paid action in the ledger once, and replay without paying again. Locate, read and submit are planned. |
+| **Tool interface** | What a model decision may say ([ADR 0013](docs/decisions/0013-typed-tool-actions.md)): one strict, tagged object per decision for the blueprint's four tools, a submission and a stop, with every cap enforced. Tests, spans, state and receipts are named only by handles issued for one job, so a node ID, a path or a literal environment key never validates, and sham and transfer cannot be asked for. A registry refuses malformed text, invented actions, bad arguments and unissued handles with typed codes before any handler runs, and caps output at 8 KiB. Seventeen hostile decisions are shown never to reach a handler. The probe and evidence handlers are real: a probe replays the named tests through the job ledger in a fresh guest, restoring one issued handle when asked, and returns only an observation in handles (the outcome, the tests that ran, the normalized failure, whether the restore changed anything), never output, messages, paths or values; evidence shows committed receipts again as a paid read. Scripted decisions run through every layer with each paid action in the ledger once, and replay without paying again. Submit is real too: it accepts a claim only on the job's own receipts (see the job loop). Locate and read are planned. |
 | **Model boundary** | One contract for every model ([ADR 0014](docs/decisions/0014-provider-boundary.md)): a provider is pinned to one model and price, counts its prompt's tokens before the call, and reports the tokens used, the finish reason, the request ID and the model that answered. Every call is one decision attempt in the job ledger, reserved at its worst case (the measured prompt, an output cap shrunk to what the run has left, and their price) and dispatched before the provider is called; one call never exceeds the blueprint's 8k profile. A rate limit or overload is retried at most twice inside the same reservation, within the deadline, and then recorded as an outage. Any other failure, or a reply that reports more than was reserved, is charged in full. A reply from another model is paid for and refused. A committed reply is never bought again: a resumed run is answered from the stored reply, including after a worker is killed mid-call. Every commit tests it against a scripted stand-in model. |
 | **Local model** | A pinned model ([ADR 0015](docs/decisions/0015-local-inference.md)): GGUF file by size and SHA-256, llama.cpp build, chat template digest, 8k context, temperature 0 and seed, all in the model ID. `llama-server` runs only on checked weights, on a private UNIX socket with no TCP port, offline, fully on the GPU, with a cut environment, and is refused unless it reports the pinned build, template, context and weights. Tokens are counted by the server itself. Each call's schema is narrowed to the job's issued handles, so the grammar cannot put the victim in an order or invent a handle. `ow model-smoke` qualifies a model at this boundary: with the 1.5B on an 8 GB M1, 10/10 replies were accepted and identical on repeat, about 2 s for short prompts and 14 s near the input cap ([results](results/model-smoke/README.md)). The choices themselves are not graded yet. |
+| **Job loop** | `ow investigate` drives one incident as one ledger run ([ADR 0016](docs/decisions/0016-job-loop.md)). The victim alone and the captured order are checked first; two disagreeing references close the job as inconclusive. If the static reading names one clear suspect writing one environment key, the fixed policy pairs it, restores the key and submits a mechanism claim with no model call. Otherwise a pinned local model chooses one permitted action at a time from a bounded prompt of data: ranked suspects, issued handles and every observation so far, never source or output. Repeats are answered from the earlier receipt, and two decisions in a row that learn nothing end the search. A claim is accepted only if it cites the job's own receipts of the pair failing and, for a mechanism, of the restore rescuing the victim. When the search ends without one, the best witnessed pair is frozen, never an untested mechanism. The job's identity includes the model and prompt digests, so the same job run again resumes, and `--replay` shows it from the ledger with no runner and no model. On thirteen development incidents the fixed policy settled four, two as signed mechanisms; the 1.5B model added nothing ([results](results/job-loop/README.md)). |
 | **Incident model** | Strict, frozen schemas with provenance labels and an allowlisted test environment that rejects credential-like and reserved names. |
 | **Recipes** | Digest-pinned, hash-locked guest images for real projects, with source provenance and no redistributed source. |
 
@@ -356,7 +369,7 @@ trusted projects only.
 |:--|:--|
 | Serial pytest runs on Linux, with the actual failing order | Parallel-worker races, external services |
 | One preceding polluter per finding | Multi-test interactions (reported as unresolved) |
-| Environment variables (module-level values *planned*) | Arbitrary object state |
+| Environment variables, and module attributes holding plain JSON data | Arbitrary object state |
 | Reviewed repositories, replayed offline in disposable containers | Untrusted pull requests |
 
 ## Roadmap
@@ -364,7 +377,7 @@ trusted projects only.
 | | Milestone | Goal | Status |
 |:--:|:--|:--|:--|
 | ✅ | **0 · Validate** | Reproduce real pairs in full-repository environments | reproduction gate met on two repositories, both with a supported mechanism; maintainer interviews not done |
-| 🚧 | **1 · Vertical slice** | Record, replay and verify one environment-variable mechanism end to end | mechanisms supported and signed on eight repositories, six from the pre-registered sample; signing verifier and offline-replayable bundles done; the 1.5B local model pinned and qualified at the decision boundary (ADR 0015); a dedicated OS account for the verifier and the agent loop remain |
+| 🚧 | **1 · Vertical slice** | Record, replay and verify one environment-variable mechanism end to end | mechanisms supported and signed on eight repositories, six from the pre-registered sample; signing verifier and offline-replayable bundles done; the 1.5B local model pinned and qualified at the decision boundary (ADR 0015); the job loop runs incidents end to end, and its fixed policy's claims on parse_it and identixone were verified and signed (ADR 0016); a dedicated OS account for the verifier remains |
 | 🚧 | **2 · Runtime and retrieval** | Durable job ledger, budgets, crash recovery, code index | job ledger with worst-case reservations, fenced leases and crash reconciliation done (ADR 0012); polluter search runs through it on request; typed tool actions and registry done (ADR 0013); model calls metered through the ledger behind one provider contract (ADR 0014); probe and evidence handlers paid for through it; code index planned |
 | 🚧 | **3 · Diagnostic intelligence** | Ranked search baseline, hypothesis-driven probes | order-preserving search and a static ranked baseline with recorded hypotheses done; module-attribute handles (ADR 0011) with four signed mechanisms on real repositories, three of them held out |
 | 🚧 | **4 · Reliability and security** | Isolation, offline execution, redaction, signed manifests | container isolation and signed verdicts done |
@@ -386,6 +399,8 @@ src/orderwitness/
 ├── ledger/          the job ledger: budgets, leases, reserved and settled attempts, resumption
 ├── tools/           what a model decision may say and do: typed actions, handles, registry, handlers
 ├── providers/       the model contract, the scripted stand-in, model pins and the llama.cpp adapter
+├── prompts/         the agent's versioned prompt templates
+├── controller/      the job loop: references, the fixed policy, the context pack, stop rules, claims
 ├── context/         read-only static facts: the shared state each test writes, predecessor ranking
 ├── curation/        screening dataset candidates: sample, survey, incident drafts, ledger
 ├── tree.py          source-tree digests, identical to the recipes' shell pipeline
@@ -474,6 +489,7 @@ upstream projects. Only the separate `reproduce` workflow does, and only when st
 | [0013](docs/decisions/0013-typed-tool-actions.md) | Typed tool actions, issued handles and a registry that refuses before dispatch |
 | [0014](docs/decisions/0014-provider-boundary.md) | One provider contract, and every model call paid for through the ledger |
 | [0015](docs/decisions/0015-local-inference.md) | A pinned local model, served on a private socket, held to a grammar per job |
+| [0016](docs/decisions/0016-job-loop.md) | One job, one ledger run: references, a fixed fast path, then one paid decision at a time |
 
 ## Data and attribution
 
