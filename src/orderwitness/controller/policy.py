@@ -1,10 +1,11 @@
 """The fixed policy: the decisions the controller takes itself, before any model is asked.
 
 They are the blueprint's cheap path. A job first checks its references (the victim alone,
-then the captured order). Then, if the static reading points at one test above all others
-and that test writes exactly one state handle, the policy runs that pair and that restore,
-and submits the mechanism if both show it: an accepted simple case finishes without a model.
-Anything less clear is left to the model, which sees every policy step in its context.
+then the captured order), then narrows the captured order to one polluter the way ranked
+search does: the static reading's suspect tiers first, then order-preserving narrowing.
+On the witnessed pair it restores the state handles the polluter writes, in ranked order,
+and submits the mechanism when one rescues the victim. When the polluter writes several,
+a model, if the job has one, chooses which to restore instead; it sees every policy step.
 
 Policy decisions are typed :class:`Decision` objects and go through the same registry and
 handlers as a model's, so they are checked and paid for the same way.
@@ -14,7 +15,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from orderwitness.context.rank import RankedTest
 from orderwitness.tools.actions import (
     AloneArgs,
     ClaimLevel,
@@ -27,9 +27,6 @@ from orderwitness.tools.actions import (
     Tool,
     WitnessClaim,
 )
-
-CLEAR_SCORE = 3
-"""The least score that makes a suspect clear: it writes an environment key named literally."""
 
 
 def alone(victim: int) -> ProbeDecision:
@@ -55,6 +52,17 @@ def pair(polluter: int, victim: int) -> ProbeDecision:
         action=Tool.PROBE,
         args=PairArgs(recipe=ProbeRecipe.PAIR, victim_id=victim, ordered_ids=(polluter,)),
         prediction=f"the victim fails after test {polluter} alone",
+    )
+
+
+def subset(tests: Sequence[int], victim: int) -> ProbeDecision:
+    """Some of the earlier tests, in captured order, then the victim: one narrowing step."""
+    if len(tests) == 1:
+        return pair(tests[0], victim)
+    return ProbeDecision(
+        action=Tool.PROBE,
+        args=PairArgs(recipe=ProbeRecipe.PAIR, victim_id=victim, ordered_ids=tuple(tests)),
+        prediction=f"the victim fails after these {len(tests)} earlier tests",
     )
 
 
@@ -93,14 +101,5 @@ def mechanism(polluter: int, victim: int, handle: str, evidence: Sequence[str]) 
             span_ids=(),
             evidence_ids=tuple(evidence),
         ),
-        short_reason="the pair failed and restoring the one handle its polluter writes rescued it",
+        short_reason="the pair failed and restoring this handle the polluter writes rescued it",
     )
-
-
-def clear_suspect(ranking: Sequence[RankedTest]) -> int | None:
-    """The position of the one earlier test that outscores every other, if it scores enough."""
-    if not ranking:
-        return None
-    best = max(test.score for test in ranking)
-    leaders = [index for index, test in enumerate(ranking) if test.score == best]
-    return leaders[0] if best >= CLEAR_SCORE and len(leaders) == 1 else None

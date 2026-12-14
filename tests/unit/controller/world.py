@@ -2,7 +2,8 @@
 
 Five tests run in captured order; the victim fails with the target failure exactly when the
 polluter ran before it, unless a rescuing handle is restored at the victim's boundary. The
-references can be made to disagree, and the world can stop mid-probe like a killed worker.
+failure can instead need several tests together, the references can be made to disagree, and
+the world can stop mid-probe like a killed worker.
 """
 
 import json
@@ -73,7 +74,9 @@ class World:
         rescuers: Sequence[StateHandle] = (STATE,),
         alone_fails: int = 0,
         stop_at: int | None = None,
+        together: Sequence[str] = (POLLUTER,),
     ) -> None:
+        self.together = frozenset(together)
         self.writes = frozenset(writes)
         self.rescuers = frozenset(rescuers)
         self.alone_fails = alone_fails
@@ -91,7 +94,7 @@ class World:
         phases: list[dict[str, Any]] = []
         for nodeid in requested[:-1]:
             phases += clean(nodeid)
-        failing = POLLUTER in requested[:-1]
+        failing = self.together <= set(requested[:-1])
         if len(requested) == 1 and self.alone_fails:
             self.alone_fails -= 1
             failing = True

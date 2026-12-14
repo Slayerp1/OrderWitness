@@ -206,13 +206,14 @@ def _add_investigate_parser(
 ) -> None:
     investigate = commands.add_parser(
         "investigate",
-        help="find the polluter and the state that explains it, one paid decision at a time",
+        help="find the polluter, then the state that explains it, one paid step at a time",
         description=(
             "Run one incident as a job in a ledger. The victim alone and the captured order are "
-            "checked first; if a static reading of the source names one clear suspect writing "
-            "one environment key, its pair and restore are tried without a model. Otherwise a "
-            "pinned local model, if given, decides one step at a time. Every replay and model "
-            "call is reserved in the ledger before it starts, so the same job run again resumes. "
+            "checked first, then the order is narrowed to one polluter as ranked search does. On "
+            "that pair, the environment keys the polluter writes are restored one at a time, in "
+            "ranked order; when it writes several, a pinned local model, if given, chooses which "
+            "to restore instead. Every replay and model call is reserved in the ledger before it "
+            "starts, so the same job run again resumes. "
             "Exit status 0 means a claim was frozen for the independent verifier and 1 means "
             "the job closed without one. " + _EXIT_HELP
         ),
@@ -230,7 +231,7 @@ def _add_investigate_parser(
     investigate.add_argument(
         "--model",
         choices=sorted(PINS),
-        help="ask this pinned local model when the fixed policy cannot decide (default: none)",
+        help="ask this pinned local model which of several handles to restore (default: none)",
     )
     investigate.add_argument(
         "--weights", type=Path, help="the model's GGUF file, downloaded by you"

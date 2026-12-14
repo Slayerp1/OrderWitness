@@ -43,10 +43,13 @@ class NoProgress:
         return self.run >= self.limit
 
 
-def witnessed_pair(steps: Sequence[Step], victim: int) -> tuple[int, str] | None:
+def witnessed_pair(
+    steps: Sequence[Step], victim: int, polluter: int | None = None
+) -> tuple[int, str] | None:
     """The first pair probe of one earlier test and the victim that failed as the target did.
 
-    Returns the polluter's handle and the probe's receipt handle.
+    Returns the polluter's handle and the probe's receipt handle; with ``polluter``, only a
+    pair of that test counts.
     """
     for step in steps:
         seen = step.observed
@@ -56,6 +59,7 @@ def witnessed_pair(steps: Sequence[Step], victim: int) -> tuple[int, str] | None
             and seen.outcome is ProbeResult.TARGET_FAIL
             and len(seen.actual_order) == 2
             and seen.actual_order[1] == victim
+            and polluter in (None, seen.actual_order[0])
             and seen.unexpected_nodes == 0
             and seen.restored is None
         ):

@@ -10,8 +10,8 @@ import hashlib
 from dataclasses import dataclass
 from importlib import resources
 
-SYSTEM = "system/v1"
-TASK = "task/v1"
+SYSTEM = "system/v2"
+TASK = "task/v2"
 
 
 @dataclass(frozen=True)

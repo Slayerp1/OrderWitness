@@ -4,16 +4,19 @@ A job is admitted (or found again) in the ledger, then:
 
 1. **References.** The fixed policy runs the victim alone and the captured order, each once
    more if it disagrees; two disagreements close the run as inconclusive.
-2. **Fast path.** If the static reading names one clear suspect writing one state handle,
-   the policy runs that pair and that restore, and submits the mechanism if both show it,
-   without a model call.
-3. **Model.** Otherwise each decision is asked of the model with the context pack and the
-   job's own schema, paid for in the ledger, checked by the registry, and dispatched. A
-   repeated probe or read is answered from the earlier step, unpaid; two steps in a row with
-   no new observation end the search.
+2. **Search.** The policy narrows the captured order to one polluter as ranked search
+   does: the static reading's suspect tiers first, then order-preserving narrowing, one pair
+   probe per subset, keeping a replay in reserve for each issued state handle. Several tests
+   that fail only together end the search as an interaction.
+3. **State.** On the witnessed pair, the policy restores the one handle the polluter writes,
+   or, with no model, each it writes in ranked order until one rescues the victim, and
+   submits that mechanism. When it writes several and the job has a model, each decision is
+   asked of the model instead, with the context pack and a schema holding it to restores of
+   that pair on handles not yet tried; it is paid for in the ledger, checked by the
+   registry and dispatched. Two decisions in a row with no new observation end it.
 4. **End.** An accepted submission is frozen and the run waits for the independent
-   verifier. Without one, the first witnessed pair is frozen as an order witness; without a
-   pair, the run closes as inconclusive, or unsupported.
+   verifier. Without one, the witnessed pair is frozen as an order witness; without a pair,
+   the run closes as inconclusive, or unsupported.
 
 Every step is derived from the incident, the static reading and the receipts committed in
 the ledger, so running a job again replays everything it paid for, at no cost, and goes on
@@ -39,6 +42,7 @@ from orderwitness.controller.rules import (
     INCONSISTENT_LIMIT,
     NoProgress,
     holds,
+    restored,
     witnessed_pair,
 )
 from orderwitness.controller.steps import OUTAGE, Actor, Step, action_key
@@ -70,9 +74,18 @@ from orderwitness.models.base import StrictModel
 from orderwitness.models.enums import ProbeResult, Verdict
 from orderwitness.models.handle import StateHandle, is_placebo
 from orderwitness.models.incident import IncidentManifest
+from orderwitness.probe.narrow import narrow
+from orderwitness.probe.search import suspect_sets
 from orderwitness.prompts import SYSTEM, TASK, Prompt, load
 from orderwitness.providers.base import Provider
-from orderwitness.tools.actions import MAX_ORDER, Decision, StopDecision, StopReason, Tool
+from orderwitness.tools.actions import (
+    MAX_ORDER,
+    Decision,
+    ProbeRecipe,
+    StopDecision,
+    StopReason,
+    Tool,
+)
 from orderwitness.tools.broker import Broker
 from orderwitness.tools.grammar import job_schema
 from orderwitness.tools.handles import HandleTable
@@ -87,7 +100,8 @@ OUTPUT_TOKENS = 512
 TOOLS = frozenset({Tool.PROBE, Tool.EVIDENCE, Tool.SUBMIT})
 """The actions a job offers. Locate and read wait for a code index."""
 MAX_STATES = 8
-POLICY_VERSION = 1
+POLICY_VERSION = 2
+"""1: one clear suspect, then the model. 2: ranked narrowing, then restores on the pair."""
 LIVE = frozenset({RunPhase.QUEUED, RunPhase.PREPARING, RunPhase.EXPLORING, RunPhase.INCONCLUSIVE})
 
 
@@ -418,10 +432,11 @@ class Investigation:
     def explore(self) -> None:
         try:
             self.references_held = self._references()
-            if self.references_held:
-                self._fast_path()
-                if self.desk.accepted is None:
-                    self._ask_the_model()
+            if not self.references_held:
+                return
+            polluter = self._search()
+            if polluter is not None:
+                self._explain(polluter)
         except (BudgetExceededError, DeadlineExceededError):
             self.stop = StopReason.BUDGET
 
@@ -442,33 +457,70 @@ class Investigation:
                     return False
         return True
 
-    def _fast_path(self) -> None:
-        suspect = policy.clear_suspect(self.ranking)
-        if suspect is None:
-            return
-        paired = self.act(Actor.POLICY, policy.pair(suspect, self.victim))
-        if not holds(paired, ProbeResult.TARGET_FAIL) or paired.observed is None:
-            return
-        written = [option.id for option in self.facts.states if suspect in option.writers]
-        if len(written) != 1:
-            return
-        rescued = self.act(Actor.POLICY, policy.restore(suspect, self.victim, written[0]))
-        if (
-            not holds(rescued, ProbeResult.PASS)
-            or rescued.observed is None
-            or rescued.observed.restore_changed is not True
-        ):
-            return
-        evidence = [paired.observed.event, rescued.observed.event]
-        self.act(Actor.POLICY, policy.mechanism(suspect, self.victim, written[0], evidence))
+    def _fails_after(self, tests: tuple[int, ...]) -> bool:
+        """One narrowing step: these earlier tests, then the victim, failing as the target."""
+        return holds(
+            self.act(Actor.POLICY, policy.subset(tests, self.victim)), ProbeResult.TARGET_FAIL
+        )
 
-    def _ask_the_model(self) -> None:
-        if self.decisions is None:
+    def _search(self) -> int | None:
+        """The polluter, narrowed from the captured order as ranked search narrows it."""
+        nodeids = tuple(test.nodeid for test in self.ranking)
+        position = {nodeid: index for index, nodeid in enumerate(nodeids)}
+        space = tuple(range(self.facts.predecessors))
+        known: dict[tuple[int, ...], bool] = {}
+        for _, suspects in suspect_sets(nodeids, self.ranking):
+            tests = tuple(position[nodeid] for nodeid in suspects)
+            known[tests] = self._fails_after(tests)
+            if known[tests]:
+                space = tests
+                break
+        replays = sum(step.replayed for step in self.steps)
+        spare = self.facts.executions - replays - len(self.facts.states)
+        narrowing = narrow(space, self._fails_after, budget=max(0, spare), known=known)
+        if len(narrowing.minimal) != 1:
+            self.stop = StopReason.BUDGET if narrowing.exhausted else StopReason.INTERACTION
+            return None
+        polluter = narrowing.minimal[0]
+        if witnessed_pair(self.steps, self.victim, polluter) is None:
             self.stop = StopReason.INSEPARABLE
+            return None
+        return polluter
+
+    def _explain(self, polluter: int) -> None:
+        """Find which handle the polluter writes explains the failure, or leave the pair."""
+        candidates = [option.id for option in self.facts.states if polluter in option.writers]
+        if len(candidates) > 1 and self.decisions is not None:
+            self._ask_the_model(polluter)
             return
+        for handle in candidates:
+            rescued = self.act(Actor.POLICY, policy.restore(polluter, self.victim, handle))
+            if (
+                holds(rescued, ProbeResult.PASS)
+                and rescued.observed is not None
+                and rescued.observed.restore_changed is True
+            ):
+                found = witnessed_pair(self.steps, self.victim, polluter)
+                assert found is not None  # noqa: S101 - _search returned a witnessed polluter
+                evidence = [found[1], rescued.observed.event]
+                self.act(Actor.POLICY, policy.mechanism(polluter, self.victim, handle, evidence))
+                return
+        self.stop = StopReason.INSEPARABLE
+
+    def _ask_the_model(self, polluter: int) -> None:
+        assert self.decisions is not None  # noqa: S101 - only a job with a model asks one
         stalled = NoProgress()
         while self.desk.accepted is None:
-            schema = job_schema(self.handles, self.victim, TOOLS)
+            tried = restored(self.steps, polluter)
+            schema = job_schema(
+                self.handles,
+                self.victim,
+                TOOLS,
+                recipes={ProbeRecipe.RESTORE},
+                polluter=polluter,
+                restorable=[s.id for s in self.facts.states if s.id not in tried],
+                explained=True,
+            )
             messages = pack(self.facts, self.steps, system=self.system, task=self.task)
             reply = self.decisions.decide(messages, schema).receipt
             if reply.outcome is DecisionOutcome.OUTAGE:

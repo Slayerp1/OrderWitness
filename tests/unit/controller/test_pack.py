@@ -59,13 +59,18 @@ def probe_step(number: int, actor: Actor = Actor.MODEL, **args: object) -> Step:
     )
 
 
+V1_SYSTEM, V1_TASK = load("system/v1"), load("task/v1")
+"""The first prompts, which list every suspect and state handle; still loadable, never edited."""
+
+
 def by_characters(messages: list[Message]) -> int:
     return sum(len(message.content) for message in messages) // 4
 
 
 def test_the_prompts_are_versioned_files_with_stable_digests() -> None:
     system, task = load(SYSTEM), load(TASK)
-    assert (system.name, task.name) == ("system/v1", "task/v1")
+    assert (system.name, task.name) == ("system/v2", "task/v2")
+    assert (V1_SYSTEM.sha256[:12], V1_TASK.sha256[:12]) == ("220d411a5465", "43f0144fc1a3")
     assert system.sha256 == load(SYSTEM).sha256
     assert "$victim" in task.text
     with pytest.raises(ValueError, match="kind/version"):
@@ -73,9 +78,15 @@ def test_the_prompts_are_versioned_files_with_stable_digests() -> None:
 
 
 def test_the_pack_states_the_facts_and_every_step() -> None:
-    messages = pack(FACTS, [probe_step(1, Actor.POLICY), probe_step(2)], by_characters)
+    messages = pack(
+        FACTS,
+        [probe_step(1, Actor.POLICY), probe_step(2)],
+        by_characters,
+        system=V1_SYSTEM,
+        task=V1_TASK,
+    )
     assert [m.role for m in messages] == [Role.SYSTEM, Role.USER]
-    assert messages[0].content == load(SYSTEM).text
+    assert messages[0].content == V1_SYSTEM.text
     text = messages[1].content
     assert "VICTIM: test 4" in text
     assert "TARGET FAILURE: builtins.AssertionError in the call phase" in text
@@ -164,7 +175,7 @@ def test_the_suspect_list_is_bounded() -> None:
         for t in range(30)
     )
     facts = FACTS.model_copy(update={"suspects": many, "predecessors": 30, "victim": 30})
-    text = pack(facts, [], by_characters)[1].content
+    text = pack(facts, [], by_characters, system=V1_SYSTEM, task=V1_TASK)[1].content
     assert text.count("(score 1)") == MAX_SUSPECTS
     assert "assigns m.a0 (line 1); assigns m.a1 (line 2); assigns m.a2 (line 3); and 2 more" in text
     assert "steps so far:\nnone yet" in text

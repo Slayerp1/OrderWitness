@@ -2,7 +2,6 @@
 
 import pytest
 
-from orderwitness.context.rank import RankedTest
 from orderwitness.controller import policy
 from orderwitness.controller.rules import NoProgress, holds, restored, witnessed_pair
 from orderwitness.controller.steps import Actor, Step, action_key
@@ -73,21 +72,10 @@ def test_the_witnessed_pair_is_the_first_clean_failing_pair() -> None:
     assert witnessed_pair(steps[:4], 4) is None
 
 
-def ranked(*scores: int) -> tuple[RankedTest, ...]:
-    return tuple(
-        RankedTest(nodeid=f"t.py::test_{index}", score=score, reasons=("r",))
-        for index, score in enumerate(scores)
-    )
-
-
-@pytest.mark.parametrize(
-    ("scores", "clear"),
-    [((0, 4, 3, 1), 1), ((3, 0, 0), 0), ((4, 4, 0), None), ((2, 1, 0), None), ((), None)],
-)
-def test_a_suspect_is_clear_only_when_it_alone_scores_highest_and_enough(
-    scores: tuple[int, ...], clear: int | None
-) -> None:
-    assert policy.clear_suspect(ranked(*scores)) == clear
+def test_a_narrowing_step_of_one_test_is_its_pair() -> None:
+    assert policy.subset((2,), 4) == policy.pair(2, 4)
+    several = policy.subset((0, 2, 3), 4)
+    assert several.args.ordered_ids == (0, 2, 3)
 
 
 @pytest.mark.parametrize(
@@ -96,11 +84,12 @@ def test_a_suspect_is_clear_only_when_it_alone_scores_highest_and_enough(
         policy.alone(4),
         policy.captured(4, 4),
         policy.pair(2, 4),
+        policy.subset((0, 2), 4),
         policy.restore(2, 4, "H1"),
         policy.witness(2, 4, ["E1"]),
         policy.mechanism(2, 4, "H1", ["E1", "E2"]),
     ],
-    ids=["alone", "captured", "pair", "restore", "witness", "mechanism"],
+    ids=["alone", "captured", "pair", "subset", "restore", "witness", "mechanism"],
 )
 def test_policy_decisions_are_decisions_a_model_could_have_written(decision: Decision) -> None:
     written = decision.model_dump_json()

@@ -79,6 +79,8 @@ class StopReason(StrEnum):
     """The competing explanations cannot be separated with what remains."""
     NO_PROGRESS = "no_progress"
     BUDGET = "budget"
+    INTERACTION = "interaction"
+    """No single earlier test reproduces the failure: it takes several together."""
     NOT_REPRODUCIBLE = "not_reproducible"
     UNSUPPORTED = "unsupported"
 
