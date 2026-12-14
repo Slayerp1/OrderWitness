@@ -66,7 +66,8 @@ class Job:
         )
         self.reads = MeteredReads(ledger, run_id=lease.run_id, lease=lease, ttl_ms=TTL)
         self.registry = Registry()
-        Broker(self.runner, self.reads, Path("unused"), TARGET).register(self.registry)
+        self.broker = Broker(self.runner, self.reads, Path("unused"), TARGET)
+        self.broker.register(self.registry)
         self.handles = table()
 
     def probe(self, ordered: list[int], recipe: str, handle: str | None = None) -> ToolResult:
@@ -187,6 +188,27 @@ def test_a_replay_that_cannot_count_is_a_typed_failure_naming_its_receipt(
     assert "receipt E1" in result.message
     (attempt,) = ledger.attempts(lease.run_id)
     assert attempt.state is AttemptState.COMMITTED
+
+
+def test_the_broker_keeps_what_each_receipt_showed(
+    ledger: Ledger, lease: Lease, tmp_path: Path
+) -> None:
+    job = Job(ledger, lease, tmp_path)
+    job.probe([2], "pair")
+    job.probe([2], "restore", "H1")
+    assert sorted(job.broker.observed) == ["E1", "E2"]
+    assert job.broker.observed["E1"].outcome == "target_fail"
+    rescued = job.broker.observed["E2"]
+    assert (rescued.outcome, rescued.actual_order) == ("pass", (2, 4))
+    assert (rescued.restored, rescued.restore_changed) == ("H1", True)
+
+
+def test_the_broker_keeps_the_observation_of_a_probe_that_failed(
+    ledger: Ledger, lease: Lease, tmp_path: Path
+) -> None:
+    job = Job(ledger, lease, tmp_path, Answering(ScriptedRunner().run(Path(), ORDER[2:5:2])))
+    assert job.probe([2], "restore", "H1").code == "UNSUPPORTED"
+    assert job.broker.observed["E1"].restore_changed is None
 
 
 def test_a_restore_the_guest_did_not_apply_is_unsupported(

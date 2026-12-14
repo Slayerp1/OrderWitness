@@ -22,7 +22,7 @@ from orderwitness.sandbox.intervention import Intervention
 from orderwitness.sandbox.receipt import RunReceipt
 from orderwitness.tools.actions import Decision, EvidenceDecision, ProbeDecision, Tool
 from orderwitness.tools.handles import HandleTable
-from orderwitness.tools.observe import observe, render, to_text
+from orderwitness.tools.observe import Observed, observe, render, to_text
 from orderwitness.tools.registry import Registry, ToolFailureError
 
 DRIFTED = frozenset(
@@ -47,6 +47,8 @@ class Broker:
         self.reads = reads
         self.project = project
         self.target = target
+        self.observed: dict[str, Observed] = {}
+        """Every probe this broker answered, by its receipt's handle, failed ones included."""
 
     def register(self, registry: Registry) -> None:
         registry.register(Tool.PROBE, self.probe)
@@ -76,6 +78,7 @@ class Broker:
             raise RuntimeError("the metered runner answered without a dispatch key")
         event = handles.event(self.runner.last_key)
         observed = observe(receipt, event=event, target=self.target, handles=handles)
+        self.observed[event] = observed
         if receipt.timed_out:
             raise ToolFailureError("TIMEOUT", f"the replay hit its time limit (receipt {event})")
         if observed.invalid_reason in DRIFTED:
